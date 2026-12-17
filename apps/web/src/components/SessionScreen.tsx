@@ -7,24 +7,41 @@ import { addParticipant, removeParticipant, updateParticipant } from "@/lib/acti
 import { db, type EventRecord, type Participant, type Session } from "@/lib/data";
 import { formatLabel, formatWhen, MODE_LABEL } from "@/lib/format";
 import { useMe } from "@/lib/me";
+import { useSessionSync, type SyncStatus } from "@/lib/sync";
+import { SyncBadge } from "./SyncBadge";
 import { Badge, Button, ButtonLink, Card, Icon, inputClass, Loading, NotFound, TopBar } from "./ui";
 
 export function SessionScreen({ params }: { params: Promise<{ sessionId: string }> }) {
   const { sessionId } = use(params);
+  const me = useMe();
+  const sync = useSessionSync(sessionId, me?.id);
   const session = useLiveQuery(async () => (await db.sessions.get(sessionId)) ?? null, [sessionId]);
   const participants = useLiveQuery(() => db.participants.where("sessionId").equals(sessionId).sortBy("createdAt"), [sessionId]);
   const events = useLiveQuery(() => db.events.where("sessionId").equals(sessionId).sortBy("createdAt"), [sessionId]);
 
-  if (session === null) return <NotFound what="Session" back="/app" />;
+  // Not on this device yet: wait for the server before calling it missing (e.g. opening a shared link).
+  if (session === null) return ["missing", "offline", "error"].includes(sync) ? <NotFound what="Session" back="/app" /> : <Loading />;
   if (!session || !participants || !events) return <Loading />;
-  return <SessionView session={session} participants={participants} events={events} />;
+  return <SessionView session={session} participants={participants} events={events} sync={sync} />;
 }
 
-function SessionView({ session, participants, events }: { session: Session; participants: Participant[]; events: EventRecord[] }) {
+function SessionView({ session, participants, events, sync }: { session: Session; participants: Participant[]; events: EventRecord[]; sync: SyncStatus }) {
   const me = useMe();
+  const [copied, setCopied] = useState(false);
   const isOrganizer = session.createdBy === me?.id;
   const amIn = participants.some((p) => p.userId === me?.id);
   const inEvents = new Set(events.flatMap((e) => e.entries.flatMap((entry) => entry.participantIds)));
+
+  const share = async () => {
+    const url = `${window.location.origin}/app/s/${session.id}`;
+    if (navigator.share) {
+      await navigator.share({ title: session.name, text: `Join ${session.name} on Picklora`, url }).catch(() => {});
+    } else {
+      await navigator.clipboard.writeText(url);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    }
+  };
 
   return (
     <>
@@ -32,8 +49,17 @@ function SessionView({ session, participants, events }: { session: Session; part
         back="/app"
         title={session.name}
         subtitle={`${formatWhen(session.startsAt)}${session.venue ? ` · ${session.venue}` : ""}`}
-        right={session.isDupr ? <Badge tone="accent">DUPR</Badge> : undefined}
+        right={
+          <Button size="sm" variant="secondary" onClick={share}>
+            {copied ? "Link copied" : "Share"}
+          </Button>
+        }
       />
+      <div className="mb-5 flex flex-wrap gap-2">
+        <SyncBadge status={sync} />
+        {session.isDupr && <Badge tone="accent">DUPR</Badge>}
+        {isOrganizer && <Badge>Organizer</Badge>}
+      </div>
 
       <section className="mb-8">
         <div className="mb-3 flex items-center justify-between">
@@ -84,7 +110,14 @@ function SessionView({ session, participants, events }: { session: Session; part
         <Card className="mt-3 divide-y divide-line">
           {participants.length === 0 && <p className="p-4 text-sm text-muted">No players yet.</p>}
           {participants.map((p) => (
-            <PlayerRow key={p.id} participant={p} session={session} canEdit={isOrganizer || p.userId === me?.id} locked={inEvents.has(p.id)} />
+            <PlayerRow
+              key={p.id}
+              participant={p}
+              session={session}
+              canEdit={isOrganizer || p.userId === me?.id}
+              locked={inEvents.has(p.id)}
+              onClaim={me && !amIn && !p.userId ? () => updateParticipant(p.id, { userId: me.id }) : undefined}
+            />
           ))}
         </Card>
       </section>
@@ -133,7 +166,20 @@ function parseRating(value: string): number | undefined | null {
   return Number.isFinite(n) && n >= 1 && n <= 8 ? Math.round(n * 1000) / 1000 : null;
 }
 
-function PlayerRow({ participant, session, canEdit, locked }: { participant: Participant; session: Session; canEdit: boolean; locked: boolean }) {
+function PlayerRow({
+  participant,
+  session,
+  canEdit,
+  locked,
+  onClaim,
+}: {
+  participant: Participant;
+  session: Session;
+  canEdit: boolean;
+  locked: boolean;
+  /** Offered to someone who opened the link and was already added as a guest. */
+  onClaim?: () => void;
+}) {
   const [rating, setRating] = useState(participant.rating?.toString() ?? "");
   return (
     <div className="flex items-center gap-3 px-4 py-2.5">
@@ -144,6 +190,11 @@ function PlayerRow({ participant, session, canEdit, locked }: { participant: Par
         {participant.name}
         {!participant.userId && <span className="ml-2 text-xs text-muted">guest</span>}
       </span>
+      {onClaim && (
+        <Button size="sm" variant="ball" onClick={onClaim}>
+          That&apos;s me
+        </Button>
+      )}
       {session.isDupr &&
         (canEdit ? (
           <input

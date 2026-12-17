@@ -27,7 +27,7 @@ Picklora runs pickleball **sessions**: anyone creates one, players join, an orga
 | Edit a saved score / restore a previous save | Organizers only |
 | View session, schedule, standings | Anyone with the link (read-only) |
 
-Auth: email magic link or Google (Supabase Auth). Permissions are enforced with Postgres row-level security, not only in the UI.
+Auth: name-only accounts (Supabase anonymous sign-in): type a name, get a real account. Chosen because Supabase's built-in email allows only a few emails per hour; email can be linked to accounts later. Opening a session link registers the person as a viewer (`view_session`), so sessions can't be listed by strangers. Permissions are enforced with Postgres row-level security, not only in the UI; schema in `supabase/migrations/0001_init.sql`.
 
 ## 3. Formats
 
@@ -162,6 +162,7 @@ Brackets show one tab per level (Winners / Losers A / Losers B / Finals) plus a 
 
 Non-commercial use among friends for now, so free tiers:
 - **Vercel** (Hobby) for the Next.js app, **Supabase** (free) for database/auth/realtime. Note: free Supabase projects pause after ~1 week idle.
+- **Region:** Supabase in us-west-2 (Oregon), close to Phoenix. Phones talk to the database directly, so its region sets most of the latency.
 - **picklora.com:** one app — landing at `/`, public session links at `/s/<id>`, signed-in app under `/app`.
 - **Email:** Resend from `noreply@picklora.com` for magic links (Supabase's built-in email is heavily rate-limited).
 - Move to Vercel Pro + Supabase Pro if it goes commercial.

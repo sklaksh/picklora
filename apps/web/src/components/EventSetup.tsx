@@ -17,6 +17,8 @@ import { createEvent } from "@/lib/actions";
 import { db, type Entry, type Participant, type Session } from "@/lib/data";
 import { formatMinutes } from "@/lib/format";
 import { levelName } from "@/lib/derive";
+import { useMe } from "@/lib/me";
+import { useSessionSync } from "@/lib/sync";
 import { Button, Card, cx, Field, inputClass, Loading, NotFound, Segmented, TopBar } from "./ui";
 
 type FormatKey = "rr" | "se" | "de" | "te";
@@ -26,9 +28,11 @@ const FORMAT_NAMES: Record<FormatKey, string> = { rr: "Round robin", se: "Single
 
 export function EventSetup({ params }: { params: Promise<{ sessionId: string }> }) {
   const { sessionId } = use(params);
+  const me = useMe();
+  const sync = useSessionSync(sessionId, me?.id);
   const session = useLiveQuery(async () => (await db.sessions.get(sessionId)) ?? null, [sessionId]);
   const participants = useLiveQuery(() => db.participants.where("sessionId").equals(sessionId).sortBy("createdAt"), [sessionId]);
-  if (session === null) return <NotFound what="Session" back="/app" />;
+  if (session === null) return ["missing", "offline", "error"].includes(sync) ? <NotFound what="Session" back="/app" /> : <Loading />;
   if (!session || !participants) return <Loading />;
   return <SetupForm session={session} participants={participants} />;
 }

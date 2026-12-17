@@ -1,4 +1,4 @@
-import Dexie, { type EntityTable } from "dexie";
+import Dexie, { type EntityTable, type Transaction } from "dexie";
 import type { GameScore, Id, PlayMode, ScoringRules } from "@picklora/engine";
 
 /*
@@ -63,6 +63,7 @@ export interface EventRecord {
 export interface ScheduledMatch {
   id: Id;
   eventId: Id;
+  sessionId: Id;
   revision: number;
   round: number;
   order: number;
@@ -82,6 +83,7 @@ export interface CourtSlot {
 export interface ScoreSave {
   id: Id;
   eventId: Id;
+  sessionId: Id;
   matchId: Id;
   /** Sides when the score was saved, so a stale score can't apply to different players. */
   sideA: Id[];
@@ -95,6 +97,18 @@ export interface ScoreSave {
   offline: boolean;
 }
 
+export const SYNCED_TABLES = ["sessions", "participants", "events", "matches", "courts", "saves"] as const;
+export type SyncedTable = (typeof SYNCED_TABLES)[number];
+
+/** A local change waiting to be pushed to the server, in the order it happened. */
+export interface OutboxItem {
+  seq?: number;
+  table: SyncedTable;
+  key: Id;
+  op: "upsert" | "delete";
+  sessionId: Id;
+}
+
 class PickloraDB extends Dexie {
   sessions!: EntityTable<Session, "id">;
   participants!: EntityTable<Participant, "id">;
@@ -102,6 +116,7 @@ class PickloraDB extends Dexie {
   matches!: EntityTable<ScheduledMatch, "id">;
   courts!: EntityTable<CourtSlot, "matchId">;
   saves!: EntityTable<ScoreSave, "id">;
+  outbox!: EntityTable<OutboxItem, "seq">;
 
   constructor() {
     super("picklora");
@@ -113,10 +128,66 @@ class PickloraDB extends Dexie {
       courts: "matchId, sessionId, eventId",
       saves: "id, eventId, matchId",
     });
+    this.version(2)
+      .stores({
+        matches: "id, eventId, sessionId",
+        saves: "id, eventId, matchId, sessionId",
+        outbox: "++seq",
+      })
+      .upgrade(async (tx) => {
+        const events: EventRecord[] = await tx.table("events").toArray();
+        const sessionOf = new Map(events.map((event) => [event.id, event.sessionId]));
+        await tx.table("matches").toCollection().modify((m: ScheduledMatch) => void (m.sessionId = sessionOf.get(m.eventId)!));
+        await tx.table("saves").toCollection().modify((s: ScoreSave) => void (s.sessionId = sessionOf.get(s.eventId)!));
+      });
   }
 }
 
 export const db = new PickloraDB();
+
+export const keyOf = (table: SyncedTable, row: { id?: Id; matchId?: Id }): Id => (table === "courts" ? row.matchId! : row.id!);
+const sessionOf = (table: SyncedTable, row: { id?: Id; sessionId?: Id }): Id => (table === "sessions" ? row.id! : row.sessionId!);
+
+/*
+ * Every local write to a synced table is queued in the outbox automatically, so actions don't need to know about sync.
+ * Writes that come from the server are applied in a transaction marked as remote and are not queued back.
+ */
+const remoteTransactions = new WeakSet<Transaction>();
+const queued = new WeakMap<Transaction, OutboxItem[]>();
+const outboxListeners = new Set<() => void>();
+
+export function onOutboxAdded(listener: () => void) {
+  outboxListeners.add(listener);
+  return () => outboxListeners.delete(listener);
+}
+
+export function applyRemote(tables: SyncedTable[], apply: () => Promise<void>) {
+  return db.transaction("rw", tables, async (tx) => {
+    remoteTransactions.add(tx);
+    await apply();
+  });
+}
+
+function queue(tx: Transaction, item: OutboxItem) {
+  if (remoteTransactions.has(tx) || (tx as unknown as { mode: string }).mode === "versionchange") return;
+  let items = queued.get(tx);
+  if (!items) {
+    const list: OutboxItem[] = (items = []);
+    queued.set(tx, list);
+    // Written after commit; if the app dies in between, the next full sync still catches the row.
+    tx.on("complete", () => {
+      db.outbox.bulkAdd(list).then(() => outboxListeners.forEach((listener) => listener()));
+    });
+  }
+  items.push(item);
+}
+
+for (const table of SYNCED_TABLES) {
+  const t = db.table(table);
+  t.hook("creating", (_key, row, tx) => queue(tx, { table, key: keyOf(table, row), op: "upsert", sessionId: sessionOf(table, row) }));
+  t.hook("updating", (_mods, _key, row, tx) => queue(tx, { table, key: keyOf(table, row), op: "upsert", sessionId: sessionOf(table, row) }));
+  t.hook("deleting", (_key, row, tx) => queue(tx, { table, key: keyOf(table, row), op: "delete", sessionId: sessionOf(table, row) }));
+}
 
 export interface EventData {
   event: EventRecord;

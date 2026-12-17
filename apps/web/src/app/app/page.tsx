@@ -2,13 +2,20 @@
 
 import Link from "next/link";
 import { useLiveQuery } from "dexie-react-hooks";
+import { useEffect } from "react";
 import { Badge, ButtonLink, Card, Icon, Loading, Logo } from "@/components/ui";
 import { db, type Session } from "@/lib/data";
 import { formatWhen } from "@/lib/format";
 import { useMe } from "@/lib/me";
+import { pullMySessions } from "@/lib/sync";
 
 export default function HomePage() {
   const me = useMe();
+  // Bring down sessions created, joined or opened on other devices.
+  const myId = me?.id;
+  useEffect(() => {
+    if (myId) pullMySessions().catch((error) => console.warn("Sync failed", error));
+  }, [myId]);
   // Split by date inside the query, which runs only in the browser, so the server render never reads the clock.
   const lists = useLiveQuery(async () => {
     const all = await db.sessions.orderBy("createdAt").reverse().toArray();

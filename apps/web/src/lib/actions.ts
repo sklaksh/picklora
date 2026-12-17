@@ -26,7 +26,7 @@ export async function addParticipant(sessionId: Id, name: string, rating?: numbe
   await db.participants.add({ id: uid(), sessionId, name, rating, userId, createdAt: Date.now() });
 }
 
-export async function updateParticipant(id: Id, changes: Partial<Pick<Participant, "name" | "rating">>) {
+export async function updateParticipant(id: Id, changes: Partial<Pick<Participant, "name" | "rating" | "userId">>) {
   await db.participants.update(id, changes);
 }
 
@@ -45,9 +45,9 @@ export function entryRatings(entries: Entry[], participants: Participant[]): Rec
   return result;
 }
 
-function toScheduled(eventId: Id, revision: number, rounds: Round[]): ScheduledMatch[] {
+function toScheduled(eventId: Id, sessionId: Id, revision: number, rounds: Round[]): ScheduledMatch[] {
   return rounds.flatMap((round) =>
-    round.matches.map((m, order) => ({ id: m.id, eventId, revision, round: m.round, order, sideA: m.sideA, sideB: m.sideB, cancelled: false })),
+    round.matches.map((m, order) => ({ id: m.id, eventId, sessionId, revision, round: m.round, order, sideA: m.sideA, sideB: m.sideB, cancelled: false })),
   );
 }
 
@@ -80,7 +80,7 @@ export async function createEvent(draft: EventDraft): Promise<Id> {
 
   await db.transaction("rw", db.events, db.matches, async () => {
     await db.events.add({ ...draft, entries, id, seed, withdrawn: [], revision: 1, createdAt: Date.now() });
-    await db.matches.bulkAdd(toScheduled(id, 1, rounds));
+    await db.matches.bulkAdd(toScheduled(id, session.id, 1, rounds));
   });
   await fillCourts(session.id);
   return id;
@@ -99,9 +99,12 @@ export async function deleteEvent(eventId: Id) {
 }
 
 export async function saveScore(match: MatchView, games: GameScore[], baseSaveId: Id | null, savedBy: string) {
+  const event = await db.events.get(match.eventId);
+  if (!event) return;
   await db.saves.add({
     id: uid(),
     eventId: match.eventId,
+    sessionId: event.sessionId,
     matchId: match.id,
     sideA: match.sideA,
     sideB: match.sideB,
@@ -111,8 +114,7 @@ export async function saveScore(match: MatchView, games: GameScore[], baseSaveId
     baseSaveId,
     offline: typeof navigator !== "undefined" && !navigator.onLine,
   });
-  const event = await db.events.get(match.eventId);
-  if (event) await fillCourts(event.sessionId);
+  await fillCourts(event.sessionId);
 }
 
 /** Organizer clears scores saved against a match that no longer applies (removed by a reschedule). */
@@ -199,7 +201,7 @@ export async function applyReschedule(eventId: Id, plan: ReschedulePlan) {
   if (!event) return;
   await db.transaction("rw", [db.events, db.matches, db.courts], async () => {
     await db.matches.bulkUpdate(plan.removed.map((m) => ({ key: m.id, changes: { cancelled: true } })));
-    await db.matches.bulkAdd(toScheduled(eventId, plan.revision, plan.added));
+    await db.matches.bulkAdd(toScheduled(eventId, event.sessionId, plan.revision, plan.added));
     await db.courts.bulkDelete(plan.removed.map((m) => m.id));
     await db.events.update(eventId, {
       entries: [...event.entries, ...plan.newEntries],

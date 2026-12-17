@@ -9,25 +9,27 @@ import { db, loadEventData, type EventData } from "@/lib/data";
 import { byPriority, deriveEvent, levelName, type EventView } from "@/lib/derive";
 import { formatLabel, MODE_LABEL } from "@/lib/format";
 import { useMe } from "@/lib/me";
-import { useOnline } from "@/lib/online";
+import { useSessionSync, type SyncStatus } from "@/lib/sync";
 import { MatchCard, MatchRow } from "./matches";
 import { MatchSheet } from "./MatchSheet";
 import { RosterSheet } from "./RosterSheet";
+import { SyncBadge } from "./SyncBadge";
 import { Badge, Button, Card, cx, Icon, Loading, NotFound, Segmented, TopBar } from "./ui";
 
 export function EventScreen({ params }: { params: Promise<{ sessionId: string; eventId: string }> }) {
   const { sessionId, eventId } = use(params);
+  const me = useMe();
+  const sync = useSessionSync(sessionId, me?.id);
   const data = useLiveQuery(async () => (await loadEventData(eventId)) ?? null, [eventId]);
-  if (data === null) return <NotFound what="Event" back={`/app/s/${sessionId}`} />;
+  if (data === null) return ["synced", "missing", "offline", "error"].includes(sync) ? <NotFound what="Event" back={`/app/s/${sessionId}`} /> : <Loading />;
   if (!data) return <Loading />;
-  return <EventBody data={data} />;
+  return <EventBody data={data} sync={sync} />;
 }
 
 type Tab = "courts" | "schedule" | "standings";
 
-function EventBody({ data }: { data: EventData }) {
+function EventBody({ data, sync }: { data: EventData; sync: SyncStatus }) {
   const me = useMe();
-  const online = useOnline();
   const router = useRouter();
   const view = useMemo(() => deriveEvent(data), [data]);
   const [tab, setTab] = useState<Tab>("courts");
@@ -65,7 +67,7 @@ function EventBody({ data }: { data: EventData }) {
       />
 
       <div className="mb-4 flex flex-wrap items-center gap-2">
-        <Badge tone={online ? "neutral" : "warn"}>{online ? "Saved on this device" : "Offline · saved on this device"}</Badge>
+        <SyncBadge status={sync} />
         {attention > 0 && (
           <button type="button" onClick={() => setTab("schedule")}>
             <Badge tone="warn">
