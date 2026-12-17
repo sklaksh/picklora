@@ -42,7 +42,7 @@ export function NewSessionForm() {
         }}
       >
         <Field label="Name">
-          <input className={inputClass} value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Thursday night ladder" maxLength={60} autoFocus />
+          <input className={inputClass} value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Thursday night dinks" maxLength={60} autoFocus />
         </Field>
         <Field label="Venue">
           <VenueInput value={venue} onChange={setVenue} userId={me?.id} />
