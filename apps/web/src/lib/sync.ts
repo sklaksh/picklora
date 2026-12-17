@@ -43,7 +43,6 @@ const toRemote = {
     venue: s.venue,
     starts_at: s.startsAt,
     courts: s.courts,
-    is_dupr: s.isDupr,
     visibility: s.visibility ?? "private",
     // join_code is server-owned; leaving it out means upserts never touch it.
     created_by: s.createdBy,
@@ -54,7 +53,6 @@ const toRemote = {
     session_id: p.sessionId,
     user_id: p.userId ?? null,
     name: p.name,
-    rating: p.rating ?? null,
     created_at: p.createdAt,
   }),
   events: (e: EventRecord): Row => ({
@@ -115,7 +113,6 @@ const toLocal = {
     venue: r.venue,
     startsAt: r.starts_at,
     courts: r.courts,
-    isDupr: r.is_dupr,
     visibility: r.visibility,
     joinCode: r.join_code,
     createdBy: r.created_by,
@@ -126,7 +123,6 @@ const toLocal = {
     sessionId: r.session_id,
     userId: r.user_id ?? undefined,
     name: r.name,
-    rating: r.rating === null ? undefined : Number(r.rating),
     addedBy: r.added_by ?? undefined,
     createdAt: Number(r.created_at),
   }),
@@ -311,7 +307,6 @@ export interface PublicSession {
   venue: string;
   startsAt: string;
   courts: number;
-  isDupr: boolean;
 }
 
 /** Upcoming public sessions anyone signed in can open. */
@@ -321,13 +316,13 @@ export async function fetchPublicSessions(): Promise<PublicSession[]> {
   const from = `${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}`;
   const { data, error } = await getSupabase()
     .from("sessions")
-    .select("id, name, venue, starts_at, courts, is_dupr")
+    .select("id, name, venue, starts_at, courts")
     .eq("visibility", "public")
     .gte("starts_at", from)
     .order("starts_at")
     .limit(30);
   if (error) throw error;
-  return (data ?? []).map((r) => ({ id: r.id, name: r.name, venue: r.venue, startsAt: r.starts_at, courts: r.courts, isDupr: r.is_dupr }));
+  return (data ?? []).map((r) => ({ id: r.id, name: r.name, venue: r.venue, startsAt: r.starts_at, courts: r.courts }));
 }
 
 /** Codes are case-insensitive; the server normalizes and rate-limits guesses. */

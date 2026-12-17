@@ -13,7 +13,6 @@ export interface Session {
   /** Local date-time, e.g. 2026-12-17T18:30 */
   startsAt: string;
   courts: number;
-  isDupr: boolean;
   /** Public: any signed-in user can find and join. Private: needs the join code. Older local rows may lack it (private). */
   visibility?: "public" | "private";
   /** Assigned by the server, so it appears after the first sync. */
@@ -28,7 +27,6 @@ export interface Participant {
   /** Set when the participant is a signed-in user; guests have none. */
   userId?: Id;
   name: string;
-  rating?: number;
   /** Who added them; they can take them back out. Set by the server from the pushing account. */
   addedBy?: Id;
   createdAt: number;
@@ -192,7 +190,10 @@ for (const table of SYNCED_TABLES) {
   const t = db.table(table);
   t.hook("creating", (_key, row, tx) => queue(tx, { table, key: keyOf(table, row), op: "upsert", sessionId: sessionOf(table, row) }));
   t.hook("updating", (_mods, _key, row, tx) => queue(tx, { table, key: keyOf(table, row), op: "upsert", sessionId: sessionOf(table, row) }));
-  t.hook("deleting", (_key, row, tx) => queue(tx, { table, key: keyOf(table, row), op: "delete", sessionId: sessionOf(table, row) }));
+  // Dexie calls this for keys that don't exist too (e.g. bulkDelete); there's nothing to delete then.
+  t.hook("deleting", (_key, row, tx) => {
+    if (row) queue(tx, { table, key: keyOf(table, row), op: "delete", sessionId: sessionOf(table, row) });
+  });
 }
 
 export interface EventData {

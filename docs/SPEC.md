@@ -7,7 +7,7 @@ Picklora runs pickleball **sessions**: anyone creates one, players join, an orga
 | Term | Meaning |
 |---|---|
 | Session | An event at a venue with date/time, number of courts, and participants. May contain one or more events. |
-| Participant | A signed-in user or a guest (name only) someone added. Optional DUPR rating. Records who added them. |
+| Participant | A signed-in user or a guest (name only) someone added. Records who added them. |
 | Group | A saved set of players (accounts or guests) with a unique name, for adding everyone to a session at once. Not tied to any session. |
 | Event | One format run within a session (e.g. "Advanced triple elim"). Has a play mode, format, scoring rules, and a random seed. |
 | Play mode | `singles`, `doubles_fixed` (fixed teams), `doubles_rotating` (new partners each round). |
@@ -25,6 +25,7 @@ Picklora runs pickleball **sessions**: anyone creates one, players join, an orga
 | Join a session | Any signed-in user: public sessions directly, private ones with the join code |
 | Add players to a session (one at a time or a whole group) | Organizers and anyone playing in it |
 | Remove a player from a session | Organizers; the player themselves; whoever added them. Not once they're in an event. |
+| Edit session details (name, venue, start, courts, public/private) | Organizers. Courts can also be changed from event setup. Adding courts fills them with waiting matches right away. |
 | Create/edit events, generate or reschedule, check-in, withdraw players | Organizers |
 | Enter the first score for a match | Any joined participant |
 | Edit a saved score / restore a previous save | Organizers only |
@@ -81,7 +82,7 @@ Players may withdraw or arrive late after matches have been played.
 One generic engine: **an entry is eliminated after K losses** (K = 1, 2, 3).
 
 - Brackets per loss level: winners (0 losses), Losers A (1), Losers B (2).
-- Seeding: by DUPR in DUPR sessions, otherwise random (stored seed). Byes for non-power-of-2 fields go to top seeds.
+- Seeding: random, from the stored seed. Byes for non-power-of-2 fields go to top seeds.
 - Losers are placed to avoid early rematches.
 - Finals: bracket champions meet. Nobody is eliminated before K losses, so finals include reset matches where needed. The two champions with the most losses play first; the winner faces the next. Example (triple elim, favorites winning): 1-loss vs 2-loss (to 11), unbeaten vs 1-loss (to 15), then the same pair again (to 11) because the 1-loss champion now has only 2 losses.
 - Mid-event withdrawal = forfeit (walkover) of that entry's remaining matches.
@@ -107,7 +108,10 @@ When entries with different loss counts meet, the match uses the target of the e
 Before generating a schedule, show the estimated match count and total duration from entries, courts, and minutes per game (scaled by target points), so organizers can pick a format that fits.
 
 ## 4. Seeding & ratings
-- **DUPR sessions:** seeding and rotating-partner balancing use participants' DUPR ratings (entered manually in Phase 1; DUPR API sync and result submission later, pending partner access).
+- Seeding, fixed-doubles teams and rotating partners are **random**, from a stored seed so schedules are reproducible.
+- **DUPR is on hold.** DUPR sessions, ratings and DUPR IDs were removed from the app (December 2026). DUPR has no open API, so ratings can't be looked up without signing in to DUPR, and its official API is for approved partners only. Revisit with a partner integration: rating sync, result submission.
+  - The engine still accepts optional ratings (seeding, partner balancing), ready for that.
+  - The database keeps `sessions.is_dupr` (always false now) and the `rating` columns on `participants` and `group_members` (unused). They stay so older app versions keep working.
 - **Other sessions:** random, from a stored seed so schedules are reproducible.
 
 ## 5. Offline & conflicts
@@ -156,7 +160,7 @@ npm workspaces, TypeScript strict, Vitest.
 | `rng` | Seeded random, shuffle |
 | `scoring` | Validate game/match scores (win by, cap, best of), per-match target from loss counts |
 | `roundRobin` | Circle method for singles / fixed doubles |
-| `rotating` | Rotating doubles: minimize repeat partners, then opponents; fair sit-outs; rating balance |
+| `rotating` | Rotating doubles: minimize repeat partners, then opponents; fair sit-outs; optional rating balance (unused while DUPR is on hold) |
 | `reschedule` | New unplayed schedule from kept matches + updated roster |
 | `standings` | Win % → point diff per match → head-to-head → points scored |
 | `elimination` | K-loss bracket builder, `advance` (replay results → state, finals), playable match counts |
@@ -173,7 +177,7 @@ npm workspaces, TypeScript strict, Vitest.
 - **Phones and tablets first:** most use is on iPhones, Android phones and iPads. Touch targets at least 44px, safe-area padding for notches, two-column court board on tablets. Test at phone (390px) and iPad (820px) widths.
 - **Every player has an icon:** an animal on a colored disc, picked from their account id (guests: their name), so the same person looks the same everywhere. 480 combinations.
 
-Screens: Landing (Google sign-in, One Tap, "Have a code?") · Home (upcoming, open to everyone, past with results; links to Groups and Account) · New session (venue picker, private/public) · Session lobby (participants, join, add player, add a group, save players as a group, join code, share) · Groups list · Group (rename, members, add from people you've played with or a guest, delete / leave) · Event setup (format → mode → scoring → estimate → generate) · Live event (Courts / Schedule / Bracket / Standings tabs) · Score entry sheet · Match history · Roster change + reschedule preview · Player view (my next match, court, standings) · Account (sign out).
+Screens: Landing (Google sign-in, One Tap, "Have a code?") · Home (upcoming, open to everyone, past with results; links to Groups and Account) · New session (venue picker, private/public) · Session lobby (participants, join, add player, add a group, save players as a group, join code, share, Edit for organizers) · Groups list · Group (rename, members, add from people you've played with or a guest, delete / leave) · Event setup (format → mode → scoring → courts → estimate → generate) · Live event (Courts / Schedule / Bracket / Standings tabs) · Score entry sheet · Match history · Roster change + reschedule preview · Player view (my next match, court, standings) · Account (sign out).
 
 **Venue picker:** a location button lists the nearest pickleball courts (Places Text Search, "pickleball courts", ranked by distance). Typing shows Google place suggestions (Places Autocomplete, US only, one session token per search). The user's three most recent past venues appear below a divider and work offline. Needs `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY`: a browser key restricted to the site's domains, the Places API (New) only, and a daily quota cap. Without a key, only recent venues show.
 
@@ -195,17 +199,17 @@ Synced to the device (Dexie, with an outbox), except where noted.
 
 | Table | Key fields |
 |---|---|
-| `sessions` | id, name, venue, starts_at, courts, is_dupr, visibility (public / private), join_code (server-assigned), created_by |
+| `sessions` | id, name, venue, starts_at, courts, visibility (public / private), join_code (server-assigned), created_by |
 | `session_organizers` | session_id, user_id (creator added by trigger) |
 | `session_viewers` | session_id, user_id: people who entered a private session's code |
-| `participants` | id, session_id, user_id (null for guests), name, rating, added_by (server default `auth.uid()`) |
+| `participants` | id, session_id, user_id (null for guests), name, added_by (server default `auth.uid()`) |
 | `events` | id, session_id, name, format, mode, k, rules (json), targets, rounds, seed, entries (json), withdrawn, exclude_withdrawn, revision |
 | `matches` | id, event_id, session_id, revision, round, position, side_a, side_b, cancelled |
 | `court_slots` | match_id, session_id, event_id, court (unique per session + court), assigned_at |
 | `score_saves` | id, match_id, side_a, side_b, games (json), saved_by, saved_by_user, device_time, base_save_id, offline. Append-only. |
 | `join_attempts` | user_id, attempted_at (server only; rate limit) |
 | `groups` | id, name (unique ignoring case), created_by, owner_name (lists show "by <first name>") (server only) |
-| `group_members` | id, group_id, user_id (null for guests), name, rating (server only) |
+| `group_members` | id, group_id, user_id (null for guests), name (server only) |
 
 Standings, brackets, per-match targets and court assignments are derived on the device from these.
 

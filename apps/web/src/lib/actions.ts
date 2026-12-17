@@ -17,17 +17,17 @@ export async function createSession(input: Omit<Session, "id" | "createdAt">, jo
   const id = uid();
   await db.transaction("rw", db.sessions, db.participants, async () => {
     await db.sessions.add({ ...input, id, createdAt: Date.now() });
-    if (joinAs) await db.participants.add({ id: uid(), sessionId: id, userId: joinAs.userId, name: joinAs.name, createdAt: Date.now() });
+    if (joinAs) await db.participants.add({ id: uid(), sessionId: id, userId: joinAs.userId, name: joinAs.name, addedBy: joinAs.userId, createdAt: Date.now() });
   });
   return id;
 }
 
-export async function addParticipant(sessionId: Id, name: string, addedBy: Id, rating?: number, userId?: Id) {
-  await db.participants.add({ id: uid(), sessionId, name, rating, userId, addedBy, createdAt: Date.now() });
+export async function addParticipant(sessionId: Id, name: string, addedBy: Id, userId?: Id) {
+  await db.participants.add({ id: uid(), sessionId, name, userId, addedBy, createdAt: Date.now() });
 }
 
 /** Adds a group's members who aren't already in the session (matched by account, or by name for guests). Returns how many were added. */
-export async function addGroupToSession(sessionId: Id, members: { userId?: Id; name: string; rating?: number }[], addedBy: Id): Promise<number> {
+export async function addGroupToSession(sessionId: Id, members: { userId?: Id; name: string }[], addedBy: Id): Promise<number> {
   return db.transaction("rw", db.participants, async () => {
     const current = await db.participants.where("sessionId").equals(sessionId).toArray();
     const users = new Set(current.flatMap((p) => (p.userId ? [p.userId] : [])));
@@ -35,30 +35,19 @@ export async function addGroupToSession(sessionId: Id, members: { userId?: Id; n
     let added = 0;
     for (const m of members) {
       if (m.userId ? users.has(m.userId) : names.has(m.name.trim().toLowerCase())) continue;
-      await db.participants.add({ id: uid(), sessionId, name: m.name, rating: m.rating, userId: m.userId, addedBy, createdAt: Date.now() + added });
+      await db.participants.add({ id: uid(), sessionId, name: m.name, userId: m.userId, addedBy, createdAt: Date.now() + added });
       added++;
     }
     return added;
   });
 }
 
-export async function updateParticipant(id: Id, changes: Partial<Pick<Participant, "name" | "rating" | "userId">>) {
+export async function updateParticipant(id: Id, changes: Partial<Pick<Participant, "name" | "userId">>) {
   await db.participants.update(id, changes);
 }
 
 export async function removeParticipant(id: Id) {
   await db.participants.delete(id);
-}
-
-/** Average rating of an entry's players, when every player has one. */
-export function entryRatings(entries: Entry[], participants: Participant[]): Record<Id, number> {
-  const rating = new Map(participants.map((p) => [p.id, p.rating]));
-  const result: Record<Id, number> = {};
-  for (const entry of entries) {
-    const values = entry.participantIds.map((id) => rating.get(id));
-    if (values.every((v): v is number => v !== undefined)) result[entry.id] = values.reduce((a, b) => a + b, 0) / values.length;
-  }
-  return result;
 }
 
 function toScheduled(eventId: Id, sessionId: Id, revision: number, rounds: Round[]): ScheduledMatch[] {
@@ -73,17 +62,10 @@ export type EventDraft = Omit<EventRecord, "id" | "seed" | "withdrawn" | "revisi
 export async function createEvent(draft: EventDraft): Promise<Id> {
   const session = await db.sessions.get(draft.sessionId);
   if (!session) throw new Error("Session not found");
-  const participants = await db.participants.where("sessionId").equals(draft.sessionId).toArray();
   const id = uid();
   const seed = uid().slice(0, 8);
-  const ratings = session.isDupr ? entryRatings(draft.entries, participants) : undefined;
-  let entries = draft.entries;
-
-  if (draft.format === "elimination") {
-    // DUPR sessions seed by rating; otherwise random, reproducible from the stored seed.
-    const shuffled = shuffle(entries, createRng(seed));
-    entries = ratings ? shuffled.sort((x, y) => (ratings[y.id] ?? 0) - (ratings[x.id] ?? 0)) : shuffled;
-  }
+  // Elimination seeding is random, reproducible from the stored seed.
+  const entries = draft.format === "elimination" ? shuffle(draft.entries, createRng(seed)) : draft.entries;
 
   const ids = entries.map((entry) => entry.id);
   const idPrefix = `${id}.v1.`;
@@ -91,7 +73,7 @@ export async function createEvent(draft: EventDraft): Promise<Id> {
     draft.format !== "round_robin"
       ? []
       : draft.mode === "doubles_rotating"
-        ? rotatingDoubles(ids, { seed, rounds: draft.rounds ?? 1, courts: session.courts, ratings, idPrefix })
+        ? rotatingDoubles(ids, { seed, rounds: draft.rounds ?? 1, courts: session.courts, idPrefix })
         : roundRobin(ids, { seed, idPrefix });
 
   await db.transaction("rw", db.events, db.matches, async () => {
@@ -176,7 +158,7 @@ export function remainingRounds(view: EventView): number {
 
 /** Completed and on-court matches are kept untouched; everything unplayed is replaced. */
 export function planReschedule(data: EventData, view: EventView, activeIds: Id[], newEntries: Entry[], extraRounds: number): ReschedulePlan {
-  const { event, session, participants } = data;
+  const { event, session } = data;
   const live = view.matches.filter((m) => m.state !== "cancelled");
   const kept = live.filter((m) => m.state === "done" || m.state === "on_court");
   const removed = live.filter((m) => m.state !== "done" && m.state !== "on_court");
@@ -192,7 +174,6 @@ export function planReschedule(data: EventData, view: EventView, activeIds: Id[]
     idPrefix: `${event.id}.v${revision}.`,
     courts: session.courts,
     rounds: event.mode === "doubles_rotating" ? extraRounds : undefined,
-    ratings: session.isDupr ? entryRatings(allEntries, participants) : undefined,
   });
 
   const games = new Map(activeIds.map((id) => [id, 0]));
@@ -218,7 +199,8 @@ export async function applyReschedule(eventId: Id, plan: ReschedulePlan) {
   await db.transaction("rw", [db.events, db.matches, db.courts], async () => {
     await db.matches.bulkUpdate(plan.removed.map((m) => ({ key: m.id, changes: { cancelled: true } })));
     await db.matches.bulkAdd(toScheduled(eventId, event.sessionId, plan.revision, plan.added));
-    await db.courts.bulkDelete(plan.removed.map((m) => m.id));
+    // Only removed matches that were already on a court have a slot to free.
+    await db.courts.bulkDelete(plan.removed.filter((m) => m.court !== undefined).map((m) => m.id));
     await db.events.update(eventId, {
       entries: [...event.entries, ...plan.newEntries],
       withdrawn: plan.withdrawn,

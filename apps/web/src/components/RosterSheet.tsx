@@ -5,7 +5,7 @@ import type { Id } from "@picklora/engine";
 import { applyReschedule, planReschedule, remainingRounds, setWithdrawn } from "@/lib/actions";
 import type { Entry, EventData } from "@/lib/data";
 import type { EventView } from "@/lib/derive";
-import { Button, Card, cx, Field, inputClass, Sheet } from "./ui";
+import { Button, Card, cx, Field, inputClass, NumberInput, Sheet } from "./ui";
 
 export function RosterSheet({ open, onClose, data, view }: { open: boolean; onClose: () => void; data: EventData; view: EventView }) {
   return (
@@ -123,7 +123,7 @@ function RoundRobinRoster({ data, view, onDone }: { data: EventData; view: Event
 
       {rotating && (
         <Field label="Rounds to schedule">
-          <input className={inputClass} type="number" min={1} max={30} value={rounds} onChange={(e) => setRounds(Math.max(1, Math.min(30, Number(e.target.value) || 1)))} />
+          <NumberInput value={rounds} onChange={setRounds} min={1} max={30} />
         </Field>
       )}
 

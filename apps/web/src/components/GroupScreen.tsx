@@ -64,7 +64,7 @@ function GroupView({ group, myId, myName, reload }: { group: Group; myId: string
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [duplicate, setDuplicate] = useState<SameGroupError>();
 
-  const asNew = (members: Group["members"]): NewMember[] => members.map(({ userId, name, rating }) => ({ userId, name, rating }));
+  const asNew = (members: Group["members"]): NewMember[] => members.map(({ userId, name }) => ({ userId, name }));
 
   /** The server refuses changes that would leave the owner with two groups of exactly the same people. */
   const run = async (action: () => Promise<unknown>) => {

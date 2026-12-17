@@ -13,7 +13,6 @@ export interface GroupMember {
   id: string;
   userId?: string;
   name: string;
-  rating?: number;
 }
 
 export interface Group {
@@ -46,12 +45,12 @@ const toGroup = (r: any): Group => ({
   createdBy: r.created_by,
   ownerName: r.owner_name ?? "",
   members: (r.group_members ?? [])
-    .map((m: any) => ({ id: m.id, userId: m.user_id ?? undefined, name: m.name, rating: m.rating === null ? undefined : Number(m.rating) }))
+    .map((m: any) => ({ id: m.id, userId: m.user_id ?? undefined, name: m.name }))
     .sort((a: GroupMember, b: GroupMember) => a.name.localeCompare(b.name)),
 });
 /* eslint-enable @typescript-eslint/no-explicit-any */
 
-const SELECT = "id, name, created_by, owner_name, group_members (id, user_id, name, rating)";
+const SELECT = "id, name, created_by, owner_name, group_members (id, user_id, name)";
 
 /** Groups I made or belong to, alphabetically. */
 export async function fetchMyGroups(): Promise<Group[]> {
@@ -83,7 +82,7 @@ export class SameGroupError extends Error {
   }
 }
 
-const toRpcMembers = (members: NewMember[]) => members.map((m) => ({ user_id: m.userId ?? null, name: m.name.trim(), rating: m.rating ?? null }));
+const toRpcMembers = (members: NewMember[]) => members.map((m) => ({ user_id: m.userId ?? null, name: m.name.trim() }));
 
 function rpcError(error: { code?: string; message: string; details?: string; hint?: string }): Error {
   if (error.code === "PGDUP") return new SameGroupError(error.details ?? "", error.hint ?? "");
@@ -143,7 +142,7 @@ export async function deleteGroup(id: string) {
 export async function knownPlayers(exceptUserId?: string): Promise<NewMember[]> {
   const players = new Map<string, NewMember>();
   for (const p of (await db.participants.toArray()).sort((a, b) => a.createdAt - b.createdAt)) {
-    if (p.userId && p.userId !== exceptUserId) players.set(p.userId, { userId: p.userId, name: p.name, rating: p.rating });
+    if (p.userId && p.userId !== exceptUserId) players.set(p.userId, { userId: p.userId, name: p.name });
   }
   return [...players.values()].sort((a, b) => a.name.localeCompare(b.name));
 }

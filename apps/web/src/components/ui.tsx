@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useLayoutEffect, useRef, type ButtonHTMLAttributes, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
 
 export const cx = (...classes: (string | false | null | undefined)[]) => classes.filter(Boolean).join(" ");
 
@@ -53,13 +53,53 @@ export function Card({ className, children }: { className?: string; children: Re
   return <div className={cx("rounded-2xl border border-line bg-surface", className)}>{children}</div>;
 }
 
-export function Field({ label, hint, children }: { label: string; hint?: ReactNode; children: ReactNode }) {
-  return (
-    <label className="grid gap-1.5">
+/**
+ * A labelled input. Pass `group` when the children are buttons (steppers, segmented controls):
+ * inside a <label>, tapping the label or hint text would press the first button.
+ */
+export function Field({ label, hint, group, children }: { label: string; hint?: ReactNode; group?: boolean; children: ReactNode }) {
+  const content = (
+    <>
       <span className="text-xs font-semibold uppercase tracking-wide text-muted">{label}</span>
       {children}
       {hint && <span className="text-xs text-muted">{hint}</span>}
-    </label>
+    </>
+  );
+  return group ? (
+    <div role="group" aria-label={label} className="grid gap-1.5">
+      {content}
+    </div>
+  ) : (
+    <label className="grid gap-1.5">{content}</label>
+  );
+}
+
+/**
+ * Whole-number box that can be cleared while typing. Valid numbers apply as you type;
+ * leaving the box puts it back in range (or back to the last value if it's empty).
+ */
+export function NumberInput({ value, onChange, min, max, label }: { value: number; onChange: (value: number) => void; min: number; max: number; label?: string }) {
+  const [draft, setDraft] = useState(String(value));
+  const clamp = (n: number) => Math.max(min, Math.min(max, n));
+  return (
+    <input
+      className={inputClass}
+      inputMode="numeric"
+      pattern="[0-9]*"
+      aria-label={label}
+      value={draft}
+      onChange={(e) => {
+        const text = e.target.value.replace(/\D/g, "");
+        setDraft(text);
+        const n = Number(text);
+        if (text && n >= min && n <= max) onChange(n);
+      }}
+      onBlur={() => {
+        const next = draft ? clamp(Number(draft)) : value;
+        setDraft(String(next));
+        onChange(next);
+      }}
+    />
   );
 }
 

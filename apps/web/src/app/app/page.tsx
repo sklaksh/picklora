@@ -114,7 +114,6 @@ export default function HomePage() {
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-2">
                           <h3 className="truncate font-display font-semibold">{s.name}</h3>
-                          {s.isDupr && <Badge tone="accent">DUPR</Badge>}
                         </div>
                         <p className="mt-0.5 truncate text-sm text-muted">
                           {formatWhen(s.startsAt)}

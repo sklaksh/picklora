@@ -12,6 +12,7 @@ import { createGroup, fetchMyGroups, ownerLabel, SameGroupError, setGroupMembers
 import { JoinCodeForm } from "./JoinCode";
 import { PlayerIcon } from "./PlayerIcon";
 import { SameGroupWarning } from "./SameGroupWarning";
+import { SessionSettingsSheet } from "./SessionSettings";
 import { SyncBadge } from "./SyncBadge";
 import { Badge, Button, ButtonLink, Card, cx, Icon, inputClass, Loading, NotFound, Segmented, Sheet, TopBar } from "./ui";
 
@@ -49,6 +50,7 @@ function SessionView({ session, participants, events, sync }: { session: Session
   const me = useMe();
   const [copied, setCopied] = useState<"link" | "code" | null>(null);
   const [sheet, setSheet] = useState<"add-group" | "save-group" | null>(null);
+  const [editing, setEditing] = useState(false);
   const isOrganizer = session.createdBy === me?.id;
   const amIn = participants.some((p) => p.userId === me?.id);
   const inEvents = new Set(events.flatMap((e) => e.entries.flatMap((entry) => entry.participantIds)));
@@ -80,14 +82,20 @@ function SessionView({ session, participants, events, sync }: { session: Session
         title={session.name}
         subtitle={`${formatWhen(session.startsAt)}${session.venue ? ` · ${session.venue}` : ""}`}
         right={
-          <Button size="sm" variant="secondary" onClick={share}>
-            {copied === "link" ? "Copied" : "Share"}
-          </Button>
+          <div className="flex gap-2">
+            {isOrganizer && (
+              <Button size="sm" variant="ghost" onClick={() => setEditing(true)}>
+                Edit
+              </Button>
+            )}
+            <Button size="sm" variant="secondary" onClick={share}>
+              {copied === "link" ? "Copied" : "Share"}
+            </Button>
+          </div>
         }
       />
       <div className="mb-4 flex flex-wrap gap-2">
         <SyncBadge status={sync} />
-        {session.isDupr && <Badge tone="accent">DUPR</Badge>}
         {isOrganizer && <Badge>Organizer</Badge>}
       </div>
 
@@ -166,14 +174,14 @@ function SessionView({ session, participants, events, sync }: { session: Session
             Players <span className="text-muted">{participants.length}</span>
           </h2>
           {me && !amIn && (
-            <Button size="sm" variant="ball" onClick={() => addParticipant(session.id, me.name, me.id, undefined, me.id)}>
+            <Button size="sm" variant="ball" onClick={() => addParticipant(session.id, me.name, me.id, me.id)}>
               Join session
             </Button>
           )}
         </div>
         {me && canAdd && (
           <>
-            <AddPlayer session={session} addedBy={me.id} />
+            <AddPlayer sessionId={session.id} addedBy={me.id} />
             <div className="mt-2 flex flex-wrap gap-2">
               <Button size="sm" variant="secondary" onClick={() => setSheet("add-group")}>
                 <Icon name="users" className="size-4" /> Add a group
@@ -192,8 +200,6 @@ function SessionView({ session, participants, events, sync }: { session: Session
             <PlayerRow
               key={p.id}
               participant={p}
-              session={session}
-              canEdit={isOrganizer || p.userId === me?.id}
               canRemove={isOrganizer || p.userId === me?.id || (!!me && p.addedBy === me.id)}
               locked={inEvents.has(p.id)}
               onClaim={me && !amIn && !p.userId ? () => updateParticipant(p.id, { userId: me.id }) : undefined}
@@ -201,6 +207,7 @@ function SessionView({ session, participants, events, sync }: { session: Session
           ))}
         </Card>
       </section>
+      {isOrganizer && <SessionSettingsSheet session={session} open={editing} onClose={() => setEditing(false)} />}
       {me && (
         <>
           <AddGroupSheet open={sheet === "add-group"} onClose={() => setSheet(null)} sessionId={session.id} myId={me.id} />
@@ -211,94 +218,50 @@ function SessionView({ session, participants, events, sync }: { session: Session
   );
 }
 
-function AddPlayer({ session, addedBy }: { session: Session; addedBy: string }) {
+function AddPlayer({ sessionId, addedBy }: { sessionId: string; addedBy: string }) {
   const [name, setName] = useState("");
-  const [rating, setRating] = useState("");
-  const parsed = parseRating(rating);
   return (
     <form
       className="flex gap-2"
       onSubmit={async (event) => {
         event.preventDefault();
-        if (!name.trim() || parsed === null) return;
-        await addParticipant(session.id, name.trim(), addedBy, parsed);
+        if (!name.trim()) return;
+        await addParticipant(sessionId, name.trim(), addedBy);
         setName("");
-        setRating("");
       }}
     >
       <input className={inputClass} value={name} onChange={(e) => setName(e.target.value)} placeholder="Add player or guest" maxLength={40} aria-label="Player name" />
-      {session.isDupr && (
-        <input
-          className={`${inputClass} w-24`}
-          value={rating}
-          onChange={(e) => setRating(e.target.value)}
-          inputMode="decimal"
-          placeholder="DUPR"
-          aria-label="DUPR rating"
-          aria-invalid={parsed === null}
-        />
-      )}
-      <Button type="submit" disabled={!name.trim() || parsed === null} aria-label="Add player">
+      <Button type="submit" disabled={!name.trim()} aria-label="Add player">
         <Icon name="plus" />
       </Button>
     </form>
   );
 }
 
-/** undefined: left blank. null: not a valid DUPR rating. */
-function parseRating(value: string): number | undefined | null {
-  if (!value.trim()) return undefined;
-  const n = Number(value);
-  return Number.isFinite(n) && n >= 1 && n <= 8 ? Math.round(n * 1000) / 1000 : null;
-}
-
 function PlayerRow({
   participant,
-  session,
-  canEdit,
   canRemove,
   locked,
   onClaim,
 }: {
   participant: Participant;
-  session: Session;
-  canEdit: boolean;
   canRemove: boolean;
   locked: boolean;
   /** Offered to someone who opened the link and was already added as a guest. */
   onClaim?: () => void;
 }) {
-  const [rating, setRating] = useState(participant.rating?.toString() ?? "");
   return (
     <div className="flex items-center gap-3 px-4 py-2.5">
       <PlayerIcon seed={participant.userId ?? participant.name} />
       <span className="min-w-0 flex-1 truncate font-medium">
         {participant.name}
-        {!participant.userId && <span className="ml-2 text-xs text-muted">guest</span>}
+        {!participant.userId && <span className="ml-2 text-xs font-normal text-muted">guest</span>}
       </span>
       {onClaim && (
         <Button size="sm" variant="ball" onClick={onClaim}>
           That&apos;s me
         </Button>
       )}
-      {session.isDupr &&
-        (canEdit ? (
-          <input
-            className="h-9 w-20 rounded-lg border border-line bg-surface px-2 text-right text-sm tabular-nums"
-            value={rating}
-            inputMode="decimal"
-            placeholder="DUPR"
-            aria-label={`DUPR rating for ${participant.name}`}
-            onChange={(e) => setRating(e.target.value)}
-            onBlur={() => {
-              const parsed = parseRating(rating);
-              if (parsed !== null) updateParticipant(participant.id, { rating: parsed });
-              else setRating(participant.rating?.toString() ?? "");
-            }}
-          />
-        ) : (
-          <span className="text-sm tabular-nums text-muted">{participant.rating ?? "–"}</span>
-        ))}
       {canRemove && !locked && (
         <button
           type="button"
@@ -426,7 +389,7 @@ function SaveGroupBody({ participants, myId }: { participants: Participant[]; my
 
   async function save() {
     setError(undefined);
-    const members = participants.filter((p) => picked.has(p.id)).map((p) => ({ userId: p.userId, name: p.name, rating: p.rating }));
+    const members = participants.filter((p) => picked.has(p.id)).map((p) => ({ userId: p.userId, name: p.name }));
     setSaving(true);
     try {
       if (replacing) {

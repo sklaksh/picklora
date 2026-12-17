@@ -13,13 +13,14 @@ import {
   type Id,
   type PlayMode,
 } from "@picklora/engine";
-import { createEvent } from "@/lib/actions";
+import { createEvent, fillCourts } from "@/lib/actions";
 import { db, type Entry, type Participant, type Session } from "@/lib/data";
 import { formatMinutes } from "@/lib/format";
 import { levelName } from "@/lib/derive";
 import { useMe } from "@/lib/me";
 import { useSessionSync } from "@/lib/sync";
-import { Button, Card, cx, Field, inputClass, Loading, NotFound, Segmented, TopBar } from "./ui";
+import { CourtsStepper } from "./CourtsStepper";
+import { Button, Card, cx, Field, inputClass, Loading, NotFound, NumberInput, Segmented, TopBar } from "./ui";
 
 type FormatKey = "rr" | "se" | "de" | "te";
 const LOSSES: Record<Exclude<FormatKey, "rr">, number> = { se: 1, de: 2, te: 3 };
@@ -37,16 +38,11 @@ export function EventSetup({ params }: { params: Promise<{ sessionId: string }> 
   return <SetupForm session={session} participants={participants} />;
 }
 
-/** Fixed doubles teams: balanced by rating (best with weakest) when everyone has one, else random. */
-function pairTeams(players: Participant[], seed: string, byRating: boolean): [Participant, Participant][] {
-  const rated = byRating && players.every((p) => p.rating !== undefined);
-  const order = rated ? [...players].sort((x, y) => y.rating! - x.rating!) : shuffle(players, createRng(seed));
+/** Fixed doubles teams, paired at random. */
+function pairTeams(players: Participant[], seed: string): [Participant, Participant][] {
+  const order = shuffle(players, createRng(seed));
   const teams: [Participant, Participant][] = [];
-  if (rated) {
-    for (let i = 0; i < Math.floor(order.length / 2); i++) teams.push([order[i], order[order.length - 1 - i]]);
-  } else {
-    for (let i = 0; i + 1 < order.length; i += 2) teams.push([order[i], order[i + 1]]);
-  }
+  for (let i = 0; i + 1 < order.length; i += 2) teams.push([order[i], order[i + 1]]);
   return teams;
 }
 
@@ -68,8 +64,8 @@ function SetupForm({ session, participants }: { session: Session; participants: 
   const k = isElim ? LOSSES[format] : 1;
   const effectiveMode: PlayMode = isElim && mode === "doubles_rotating" ? "doubles_fixed" : mode;
   const players = participants.filter((p) => !excluded.has(p.id));
-  // Deterministic per shuffle, so teams stay put between renders. The first pairing is rating-balanced in DUPR sessions.
-  const teams = effectiveMode === "doubles_fixed" ? pairTeams(players, `teams-${shuffleCount}`, session.isDupr && shuffleCount === 0) : [];
+  // Deterministic per shuffle, so teams stay put between renders.
+  const teams = effectiveMode === "doubles_fixed" ? pairTeams(players, `teams-${shuffleCount}`) : [];
   const leftOut = effectiveMode === "doubles_fixed" && players.length % 2 === 1;
 
   const entries: Entry[] =
@@ -125,7 +121,7 @@ function SetupForm({ session, participants }: { session: Session; participants: 
           router.replace(`/app/s/${session.id}/e/${id}`);
         }}
       >
-        <Field label="Format">
+        <Field label="Format" group>
           <div className="grid grid-cols-2 gap-2">
             {(Object.keys(FORMAT_NAMES) as FormatKey[]).map((key) => (
               <button
@@ -147,7 +143,7 @@ function SetupForm({ session, participants }: { session: Session; participants: 
           </div>
         </Field>
 
-        <Field label="Play">
+        <Field label="Play" group>
           <Segmented
             value={effectiveMode}
             onChange={setMode}
@@ -191,14 +187,13 @@ function SetupForm({ session, participants }: { session: Session; participants: 
                   }
                 />
                 <span className="flex-1">{p.name}</span>
-                {session.isDupr && <span className="tabular-nums text-muted">{p.rating ?? "–"}</span>}
               </label>
             ))}
           </Card>
           {effectiveMode === "doubles_fixed" && teams.length > 0 && (
             <Card className="p-4">
               <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted">
-                Teams{session.isDupr && shuffleCount === 0 ? " · balanced by rating" : ""}
+                Teams
               </p>
               <ol className="grid gap-1 text-sm">
                 {teams.map(([a, b], i) => (
@@ -216,7 +211,7 @@ function SetupForm({ session, participants }: { session: Session; participants: 
 
         {effectiveMode === "doubles_rotating" && (
           <Field label="Rounds" hint="New partners every round. You can add rounds later.">
-            <input className={inputClass} type="number" min={1} max={30} value={rounds} onChange={(e) => setRounds(Math.max(1, Math.min(30, Number(e.target.value) || 1)))} />
+            <NumberInput value={rounds} onChange={setRounds} min={1} max={30} />
           </Field>
         )}
 
@@ -261,6 +256,16 @@ function SetupForm({ session, participants }: { session: Session; participants: 
           </div>
           {isElim && k > 1 && <p className="text-xs text-muted">When teams with different losses meet, the game length of the team with more losses applies.</p>}
         </section>
+
+        <Field label="Courts" group hint="For the whole session. More courts fill straight away with waiting matches.">
+          <CourtsStepper
+            value={session.courts}
+            onChange={async (courts) => {
+              await db.sessions.update(session.id, { courts });
+              await fillCourts(session.id);
+            }}
+          />
+        </Field>
 
         {estimate && (
           <Card className="bg-surface-2 p-4 text-sm">
