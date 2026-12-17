@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Button, Field, Icon, inputClass, Segmented, TopBar } from "./ui";
+import { VenueInput } from "./VenueInput";
 import { createSession } from "@/lib/actions";
 import { nextHalfHour } from "@/lib/format";
 import { useMe } from "@/lib/me";
@@ -44,7 +45,7 @@ export function NewSessionForm() {
           <input className={inputClass} value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Thursday night ladder" maxLength={60} autoFocus />
         </Field>
         <Field label="Venue">
-          <input className={inputClass} value={venue} onChange={(e) => setVenue(e.target.value)} placeholder="e.g. Mosswood Park" maxLength={60} />
+          <VenueInput value={venue} onChange={setVenue} userId={me?.id} />
         </Field>
         <Field
           label="Who can join"

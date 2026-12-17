@@ -3,6 +3,7 @@
 import { useSyncExternalStore } from "react";
 import type { Session as AuthSession } from "@supabase/supabase-js";
 import { db } from "./data";
+import { finishGoogleRedirect, forgetGoogleAccount } from "./googleButton";
 import { getSupabase } from "./supabase";
 import { adoptLocalData, setSyncUser } from "./sync";
 
@@ -76,9 +77,12 @@ function start() {
   const supabase = getSupabase();
   // Don't call Supabase inside this callback (it can deadlock); just record the result.
   supabase.auth.onAuthStateChange((_event, session) => setTimeout(() => accept(session), 0));
-  supabase.auth.getSession().then(async ({ data, error }) => {
+  finishGoogleRedirect().then(async (redirect) => {
+    if (redirect?.returnTo && !["/", "/app"].includes(redirect.returnTo)) return window.location.replace(redirect.returnTo);
+    const { data, error } = await supabase.auth.getSession();
     if (data.session?.user.is_anonymous) await supabase.auth.signOut({ scope: "local" });
-    if (error) set({ me: null, error: error.message });
+    const message = redirect?.error ?? error?.message;
+    if (message) set({ me: null, error: message });
     accept(data.session?.user.is_anonymous ? null : data.session);
   });
 }
@@ -95,6 +99,7 @@ export async function signInWithGoogle() {
 /** Signs out and clears this device's copy, so the next person doesn't see or upload it. */
 export async function signOut() {
   await getSupabase().auth.signOut({ scope: "local" });
+  await forgetGoogleAccount();
   db.close();
   await db.delete();
   // A full reload on purpose: the app needs a fresh database instance after deleting this one.

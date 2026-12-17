@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { cancelOneTap, googleButtonAvailable, renderGoogleButton } from "@/lib/googleButton";
+import { cancelOneTap, chooseGoogleAccount, googleButtonAvailable, renderGoogleButton } from "@/lib/googleButton";
 import { signInWithGoogle, useAuth } from "@/lib/me";
 import { Button } from "./ui";
 
@@ -41,7 +41,20 @@ export function GoogleSignIn() {
           {busy ? "Opening Google…" : "Continue with Google"}
         </Button>
       ) : (
-        <div ref={buttonRef} className="flex min-h-11 justify-center" aria-label="Sign in with Google" />
+        <>
+          <div ref={buttonRef} className="flex min-h-11 justify-center" aria-label="Sign in with Google" />
+          <button
+            type="button"
+            className="min-h-11 text-sm font-medium text-muted underline-offset-4 hover:underline disabled:opacity-60"
+            disabled={busy}
+            onClick={() => {
+              setBusy(true);
+              chooseGoogleAccount().catch(() => setBusy(false));
+            }}
+          >
+            {busy ? "Opening Google…" : "Use a different Google account"}
+          </button>
+        </>
       )}
     </div>
   );

@@ -21,6 +21,7 @@ interface GoogleId {
   /** One Tap: Google's "Continue as …" card for people already signed in to Google on this device. */
   prompt(): void;
   cancel(): void;
+  disableAutoSelect(): void;
 }
 declare global {
   interface Window {
@@ -88,4 +89,56 @@ export async function renderGoogleButton(parent: HTMLElement, onError: (message:
 /** Hide the One Tap card, e.g. when leaving the sign-in screen. */
 export function cancelOneTap() {
   window.google?.accounts.id.cancel();
+}
+
+/** After signing out, stop One Tap from signing the same account straight back in. */
+export async function forgetGoogleAccount() {
+  if (!CLIENT_ID) return;
+  try {
+    (await loadScript()).disableAutoSelect();
+  } catch {
+    // Offline; nothing to forget.
+  }
+}
+
+/*
+ * "Use a different account": Google's button only offers the account already signed in on the device,
+ * so this goes to Google's account chooser (with "Use another account") and comes back to /app with an ID token.
+ * The redirect URI is ours, so the chooser still names picklora.com.
+ */
+const PENDING = "picklora.googleRedirect";
+const redirectUri = () => `${window.location.origin}/app`;
+
+export async function chooseGoogleAccount() {
+  if (!CLIENT_ID) throw new Error("No Google client ID configured");
+  const [raw, hashed] = await makeNonce();
+  const state = crypto.randomUUID();
+  sessionStorage.setItem(PENDING, JSON.stringify({ raw, state, returnTo: window.location.pathname + window.location.search }));
+  const params = new URLSearchParams({
+    client_id: CLIENT_ID,
+    redirect_uri: redirectUri(),
+    response_type: "id_token",
+    scope: "openid email profile",
+    nonce: hashed,
+    state,
+    prompt: "select_account",
+  });
+  window.location.assign(`https://accounts.google.com/o/oauth2/v2/auth?${params}`);
+}
+
+/**
+ * Finishes chooseGoogleAccount() if this page load is Google sending the user back.
+ * Returns an error message, or where the user started so the caller can take them back.
+ */
+export async function finishGoogleRedirect(): Promise<{ error?: string; returnTo?: string } | undefined> {
+  const hash = new URLSearchParams(window.location.hash.slice(1));
+  if (!hash.has("state")) return;
+  const pending = JSON.parse(sessionStorage.getItem(PENDING) ?? "null") as { raw: string; state: string; returnTo: string } | null;
+  sessionStorage.removeItem(PENDING);
+  window.history.replaceState(window.history.state, "", redirectUri());
+  if (!pending || pending.state !== hash.get("state")) return { error: "Sign-in expired. Try again." };
+  const token = hash.get("id_token");
+  if (!token) return hash.get("error") === "access_denied" ? {} : { error: "Google sign-in didn't finish. Try again." };
+  const { error } = await getSupabase().auth.signInWithIdToken({ provider: "google", token, nonce: pending.raw });
+  return error ? { error: error.message } : { returnTo: pending.returnTo };
 }

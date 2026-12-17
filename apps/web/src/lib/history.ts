@@ -92,3 +92,17 @@ export async function loadMySessions(userId: Id): Promise<SessionSummary[]> {
     }),
   );
 }
+
+/** The last few venues the user played at or ran, newest first, for the venue picker. */
+export async function recentVenues(userId: Id, limit = 3): Promise<string[]> {
+  const now = new Date();
+  const localNow = new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+  const joined = new Set((await db.participants.filter((p) => p.userId === userId).toArray()).map((p) => p.sessionId));
+  const sessions = await db.sessions.filter((s) => (s.createdBy === userId || joined.has(s.id)) && !!s.venue.trim() && s.startsAt <= localNow).toArray();
+  const venues = new Map<string, string>();
+  for (const s of sessions.sort((a, b) => b.startsAt.localeCompare(a.startsAt))) {
+    const venue = s.venue.trim();
+    if (!venues.has(venue.toLowerCase())) venues.set(venue.toLowerCase(), venue);
+  }
+  return [...venues.values()].slice(0, limit);
+}
