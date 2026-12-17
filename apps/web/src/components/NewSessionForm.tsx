@@ -15,6 +15,7 @@ export function NewSessionForm() {
   const [startsAt, setStartsAt] = useState(nextHalfHour);
   const [courts, setCourts] = useState(4);
   const [isDupr, setIsDupr] = useState(false);
+  const [visibility, setVisibility] = useState<"private" | "public">("private");
   const [joining, setJoining] = useState(true);
   const [saving, setSaving] = useState(false);
 
@@ -28,7 +29,7 @@ export function NewSessionForm() {
           if (!me || saving) return;
           setSaving(true);
           const id = await createSession(
-            { name: name.trim() || "Open play", venue: venue.trim(), startsAt, courts, isDupr, createdBy: me.id },
+            { name: name.trim() || "Open play", venue: venue.trim(), startsAt, courts, isDupr, visibility, createdBy: me.id },
             joining ? { userId: me.id, name: me.name } : undefined,
           );
           // This page stays mounted after navigating away; start fresh next time.
@@ -44,6 +45,19 @@ export function NewSessionForm() {
         </Field>
         <Field label="Venue">
           <input className={inputClass} value={venue} onChange={(e) => setVenue(e.target.value)} placeholder="e.g. Mosswood Park" maxLength={60} />
+        </Field>
+        <Field
+          label="Who can join"
+          hint={visibility === "private" ? "Only people you give the 4-character code to." : "Anyone signed in can find and join it."}
+        >
+          <Segmented
+            value={visibility}
+            onChange={setVisibility}
+            options={[
+              { value: "private", label: "Private" },
+              { value: "public", label: "Public" },
+            ]}
+          />
         </Field>
         <Field label="Starts">
           <input className={inputClass} type="datetime-local" value={startsAt} onChange={(e) => setStartsAt(e.target.value)} required />

@@ -1,40 +1,48 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { signIn, useAuth } from "@/lib/me";
-import { Button, Field, inputClass, Logo } from "./ui";
+import { signInWithGoogle, useAuth } from "@/lib/me";
+import { Button, Logo } from "./ui";
 
-/** Asks for a display name once, which creates a name-only account. */
+/** Everything in the app needs a Google account; show the sign-in screen until there is one. */
 export function AppShell({ children }: { children: ReactNode }) {
   const { me, error } = useAuth();
-  const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   // Render pages while auth loads (server render, first paint); only ask once we know there's no account.
   if (me !== null) return <>{children}</>;
 
   return (
-    <form
-      className="mx-auto grid max-w-sm gap-6 py-16"
-      onSubmit={async (event) => {
-        event.preventDefault();
-        if (!name.trim() || busy) return;
-        setBusy(true);
-        await signIn(name.trim());
-        setBusy(false);
-      }}
-    >
+    <div className="mx-auto grid max-w-sm gap-6 py-16">
       <Logo />
       <div>
-        <h1 className="font-display text-2xl font-semibold">What should we call you?</h1>
-        <p className="mt-1 text-sm text-muted">Your name shows next to scores you enter. No email or password needed.</p>
+        <h1 className="font-display text-2xl font-semibold">Sign in to Picklora</h1>
+        <p className="mt-1 text-sm text-muted">Use your Google account to create sessions, join public ones, or enter a private session&apos;s code.</p>
       </div>
-      <Field label="Your name">
-        <input className={inputClass} value={name} onChange={(e) => setName(e.target.value)} autoFocus maxLength={40} placeholder="e.g. Sam" />
-      </Field>
       {error && <p className="text-sm text-danger">{error}</p>}
-      <Button type="submit" size="lg" disabled={!name.trim() || busy}>
-        {busy ? "Signing in…" : "Continue"}
+      <Button
+        size="lg"
+        variant="secondary"
+        disabled={busy}
+        onClick={async () => {
+          setBusy(true);
+          await signInWithGoogle();
+          setBusy(false);
+        }}
+      >
+        <GoogleMark />
+        {busy ? "Opening Google…" : "Continue with Google"}
       </Button>
-    </form>
+    </div>
+  );
+}
+
+function GoogleMark() {
+  return (
+    <svg viewBox="0 0 48 48" className="size-5" aria-hidden>
+      <path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.9 1.2 8 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z" />
+      <path fill="#FF3D00" d="m6.3 14.7 6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.9 1.2 8 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z" />
+      <path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z" />
+      <path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z" />
+    </svg>
   );
 }

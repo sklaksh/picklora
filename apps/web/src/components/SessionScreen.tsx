@@ -8,8 +8,9 @@ import { db, type EventRecord, type Participant, type Session } from "@/lib/data
 import { formatLabel, formatWhen, MODE_LABEL } from "@/lib/format";
 import { useMe } from "@/lib/me";
 import { useSessionSync, type SyncStatus } from "@/lib/sync";
+import { JoinCodeForm } from "./JoinCode";
 import { SyncBadge } from "./SyncBadge";
-import { Badge, Button, ButtonLink, Card, Icon, inputClass, Loading, NotFound, TopBar } from "./ui";
+import { Badge, Button, ButtonLink, Card, Icon, inputClass, Loading, NotFound, Segmented, TopBar } from "./ui";
 
 export function SessionScreen({ params }: { params: Promise<{ sessionId: string }> }) {
   const { sessionId } = use(params);
@@ -20,26 +21,47 @@ export function SessionScreen({ params }: { params: Promise<{ sessionId: string 
   const events = useLiveQuery(() => db.events.where("sessionId").equals(sessionId).sortBy("createdAt"), [sessionId]);
 
   // Not on this device yet: wait for the server before calling it missing (e.g. opening a shared link).
-  if (session === null) return ["missing", "offline", "error"].includes(sync) ? <NotFound what="Session" back="/app" /> : <Loading />;
+  if (session === null) {
+    if (sync === "locked") return <LockedSession />;
+    return ["missing", "offline", "error"].includes(sync) ? <NotFound what="Session" back="/app" /> : <Loading />;
+  }
   if (!session || !participants || !events) return <Loading />;
   return <SessionView session={session} participants={participants} events={events} sync={sync} />;
 }
 
+/** A private session's link without its code: ask for the code. Joining pulls the session in and this screen re-renders. */
+function LockedSession() {
+  return (
+    <>
+      <TopBar back="/app" title="Private session" />
+      <Card className="grid gap-4 p-5">
+        <p className="text-sm text-muted">This session is private. Enter the 4-character code from the organizer to open it.</p>
+        <JoinCodeForm onJoined={() => {}} autoFocus />
+      </Card>
+    </>
+  );
+}
+
 function SessionView({ session, participants, events, sync }: { session: Session; participants: Participant[]; events: EventRecord[]; sync: SyncStatus }) {
   const me = useMe();
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<"link" | "code" | null>(null);
   const isOrganizer = session.createdBy === me?.id;
   const amIn = participants.some((p) => p.userId === me?.id);
   const inEvents = new Set(events.flatMap((e) => e.entries.flatMap((entry) => entry.participantIds)));
+  const isPrivate = session.visibility !== "public";
 
+  const flash = (what: "link" | "code") => {
+    setCopied(what);
+    setTimeout(() => setCopied(null), 2000);
+  };
   const share = async () => {
     const url = `${window.location.origin}/app/s/${session.id}`;
+    const text = isPrivate && session.joinCode ? `Join ${session.name} on Picklora. Code: ${session.joinCode}` : `Join ${session.name} on Picklora`;
     if (navigator.share) {
-      await navigator.share({ title: session.name, text: `Join ${session.name} on Picklora`, url }).catch(() => {});
+      await navigator.share({ title: session.name, text, url }).catch(() => {});
     } else {
-      await navigator.clipboard.writeText(url);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
+      await navigator.clipboard.writeText(`${text}\n${url}`);
+      flash("link");
     }
   };
 
@@ -51,15 +73,50 @@ function SessionView({ session, participants, events, sync }: { session: Session
         subtitle={`${formatWhen(session.startsAt)}${session.venue ? ` · ${session.venue}` : ""}`}
         right={
           <Button size="sm" variant="secondary" onClick={share}>
-            {copied ? "Link copied" : "Share"}
+            {copied === "link" ? "Copied" : "Share"}
           </Button>
         }
       />
-      <div className="mb-5 flex flex-wrap gap-2">
+      <div className="mb-4 flex flex-wrap gap-2">
         <SyncBadge status={sync} />
         {session.isDupr && <Badge tone="accent">DUPR</Badge>}
         {isOrganizer && <Badge>Organizer</Badge>}
       </div>
+
+      <Card className="mb-8 flex flex-wrap items-center gap-4 p-4">
+        {isPrivate ? (
+          <button
+            type="button"
+            className="text-left"
+            disabled={!session.joinCode}
+            onClick={async () => {
+              await navigator.clipboard.writeText(session.joinCode!);
+              flash("code");
+            }}
+          >
+            <span className="block text-xs font-semibold uppercase tracking-wide text-muted">{copied === "code" ? "Code copied" : "Join code"}</span>
+            <span className="font-display text-3xl font-bold tracking-[0.25em] tabular-nums">{session.joinCode ?? "····"}</span>
+            {!session.joinCode && <span className="block text-xs text-muted">Appears once synced</span>}
+          </button>
+        ) : (
+          <p className="text-sm text-muted">
+            <strong className="text-ink">Public.</strong> Anyone signed in can find and join it.
+          </p>
+        )}
+        {isOrganizer && (
+          <div className="ml-auto w-44">
+            <Segmented
+              label="Who can join"
+              value={isPrivate ? "private" : "public"}
+              onChange={(visibility) => db.sessions.update(session.id, { visibility })}
+              options={[
+                { value: "private", label: "Private" },
+                { value: "public", label: "Public" },
+              ]}
+            />
+          </div>
+        )}
+      </Card>
 
       <section className="mb-8">
         <div className="mb-3 flex items-center justify-between">

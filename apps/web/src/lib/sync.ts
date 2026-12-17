@@ -44,6 +44,8 @@ const toRemote = {
     starts_at: s.startsAt,
     courts: s.courts,
     is_dupr: s.isDupr,
+    visibility: s.visibility ?? "private",
+    // join_code is server-owned; leaving it out means upserts never touch it.
     created_by: s.createdBy,
     created_at: s.createdAt,
   }),
@@ -114,6 +116,8 @@ const toLocal = {
     startsAt: r.starts_at,
     courts: r.courts,
     isDupr: r.is_dupr,
+    visibility: r.visibility,
+    joinCode: r.join_code,
     createdBy: r.created_by,
     createdAt: Number(r.created_at),
   }),
@@ -284,18 +288,61 @@ function isMember(remote: Record<SyncedTable, unknown[]>) {
   return session?.createdBy === userId || (remote.participants as Participant[]).some((p) => p.userId === userId);
 }
 
-/** Pull every session this user created, joined or opened. */
+/** Pull every session this user organizes, plays in, or unlocked with a code (not every public session). */
 export async function pullMySessions() {
   if (!userId || !navigator.onLine) return;
   await pushOutbox();
-  const { data, error } = await getSupabase().from("sessions").select("id").order("created_at", { ascending: false }).limit(30);
+  const supabase = getSupabase();
+  const lists = await Promise.all([
+    supabase.from("session_organizers").select("session_id").eq("user_id", userId),
+    supabase.from("participants").select("session_id").eq("user_id", userId),
+    supabase.from("session_viewers").select("session_id").eq("user_id", userId),
+  ]);
+  const failed = lists.find((list) => list.error);
+  if (failed?.error) throw failed.error;
+  const ids = new Set(lists.flatMap((list) => (list.data ?? []).map((row) => row.session_id as string)));
+  for (const id of ids) await pullSession(id);
+}
+
+export interface PublicSession {
+  id: string;
+  name: string;
+  venue: string;
+  startsAt: string;
+  courts: number;
+  isDupr: boolean;
+}
+
+/** Upcoming public sessions anyone signed in can open. */
+export async function fetchPublicSessions(): Promise<PublicSession[]> {
+  const today = new Date();
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const from = `${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}`;
+  const { data, error } = await getSupabase()
+    .from("sessions")
+    .select("id, name, venue, starts_at, courts, is_dupr")
+    .eq("visibility", "public")
+    .gte("starts_at", from)
+    .order("starts_at")
+    .limit(30);
   if (error) throw error;
-  for (const { id } of data ?? []) await pullSession(id);
+  return (data ?? []).map((r) => ({ id: r.id, name: r.name, venue: r.venue, startsAt: r.starts_at, courts: r.courts, isDupr: r.is_dupr }));
+}
+
+/** Codes are case-insensitive; the server normalizes and rate-limits guesses. */
+export async function joinWithCode(code: string): Promise<{ ok: true; sessionId: string } | { ok: false; error: string }> {
+  if (!navigator.onLine) return { ok: false, error: "You're offline. Joining needs a connection." };
+  const { data, error } = await getSupabase().rpc("join_with_code", { code });
+  if (error) return { ok: false, error: error.message };
+  if (!data) return { ok: false, error: "No session has that code. Check it and try again." };
+  await pullSession(data as string);
+  return { ok: true, sessionId: data as string };
 }
 
 // ---------- Live session ----------
 
-export type SyncStatus = "waiting" | "syncing" | "synced" | "offline" | "missing" | "error";
+/** "locked": a private session this user hasn't entered the code for. */
+export type SyncStatus = "waiting" | "syncing" | "synced" | "offline" | "missing" | "locked" | "error";
 
 /** Keeps one session in sync while a screen showing it is mounted. */
 export function useSessionSync(sessionId: string, user: string | undefined): SyncStatus {
@@ -311,7 +358,9 @@ export function useSessionSync(sessionId: string, user: string | undefined): Syn
       if (!navigator.onLine) return void (cancelled || setStatus("offline"));
       try {
         await pushOutbox();
-        await supabase.rpc("view_session", { sid: sessionId });
+        const { data: access, error } = await supabase.rpc("session_access", { sid: sessionId });
+        if (error) throw error;
+        if (access !== "open") return void (cancelled || setStatus(access === "locked" ? "locked" : "missing"));
         const found = await pullSession(sessionId);
         if (!cancelled) setStatus(found ? "synced" : "missing");
       } catch (error) {

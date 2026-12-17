@@ -14,6 +14,10 @@ export interface Session {
   startsAt: string;
   courts: number;
   isDupr: boolean;
+  /** Public: any signed-in user can find and join. Private: needs the join code. Older local rows may lack it (private). */
+  visibility?: "public" | "private";
+  /** Assigned by the server, so it appears after the first sync. */
+  joinCode?: string;
   createdBy: Id;
   createdAt: number;
 }

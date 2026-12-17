@@ -21,7 +21,8 @@ export function EventScreen({ params }: { params: Promise<{ sessionId: string; e
   const me = useMe();
   const sync = useSessionSync(sessionId, me?.id);
   const data = useLiveQuery(async () => (await loadEventData(eventId)) ?? null, [eventId]);
-  if (data === null) return ["synced", "missing", "offline", "error"].includes(sync) ? <NotFound what="Event" back={`/app/s/${sessionId}`} /> : <Loading />;
+  // A locked private session sends people back to its page, which asks for the code.
+  if (data === null) return ["synced", "missing", "locked", "offline", "error"].includes(sync) ? <NotFound what="Event" back={`/app/s/${sessionId}`} /> : <Loading />;
   if (!data) return <Loading />;
   return <EventBody data={data} sync={sync} />;
 }

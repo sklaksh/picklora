@@ -2,16 +2,19 @@
 
 import { useSyncExternalStore } from "react";
 import type { Session as AuthSession } from "@supabase/supabase-js";
+import { db } from "./data";
 import { getSupabase } from "./supabase";
 import { adoptLocalData, setSyncUser } from "./sync";
 
 /*
- * Name-only accounts (Supabase anonymous sign-in): friends type a name and get a real account,
- * so the database can tell organizers from players. Email can be linked to the account later.
+ * Google sign-in only. Accounts from earlier name-only testing are signed out; the database refuses them anyway.
+ * The session persists on the device, so the app keeps working offline after the first sign-in.
  */
 export interface Me {
   id: string;
   name: string;
+  email?: string;
+  avatarUrl?: string;
 }
 
 interface AuthState {
@@ -32,52 +35,71 @@ function set(next: AuthState) {
   listeners.forEach((listener) => listener());
 }
 
-/** Identity from before sign-in existed; its data is moved onto the new account. */
-function readLegacy(): Me | null {
+function fromSession(session: AuthSession): Me {
+  const meta = session.user.user_metadata ?? {};
+  return {
+    id: session.user.id,
+    name: String(meta.full_name ?? meta.name ?? session.user.email ?? "Player"),
+    email: session.user.email,
+    avatarUrl: meta.avatar_url ?? meta.picture,
+  };
+}
+
+/** Data made on this device before accounts existed moves onto the Google account once. */
+async function adoptLegacy(userId: string) {
   try {
-    return JSON.parse(localStorage.getItem(LEGACY_KEY) ?? "null");
+    const legacy = JSON.parse(localStorage.getItem(LEGACY_KEY) ?? "null");
+    if (legacy?.id) {
+      await adoptLocalData(legacy.id, userId);
+      localStorage.removeItem(LEGACY_KEY);
+    }
   } catch {
-    return null;
+    // Nothing to adopt.
   }
 }
 
-function fromSession(session: AuthSession): Me {
-  return { id: session.user.id, name: String(session.user.user_metadata?.name ?? "Player") };
+function accept(session: AuthSession | null) {
+  if (!session || session.user.is_anonymous) return set({ me: null, error: state.error });
+  set({ me: fromSession(session) });
+  // Drop the ?code= left by the Google redirect.
+  const url = new URL(window.location.href);
+  if (url.searchParams.has("code")) {
+    url.searchParams.delete("code");
+    window.history.replaceState(window.history.state, "", url);
+  }
+  void adoptLegacy(session.user.id);
 }
 
 function start() {
   if (started) return;
   started = true;
   const supabase = getSupabase();
-  supabase.auth.onAuthStateChange((_event, session) => {
-    if (session) set({ me: fromSession(session) });
-  });
-  supabase.auth.getSession().then(async ({ data }) => {
-    if (data.session) return set({ me: fromSession(data.session) });
-    const legacy = readLegacy();
-    if (legacy) await signIn(legacy.name);
-    else set({ me: null });
+  // Don't call Supabase inside this callback (it can deadlock); just record the result.
+  supabase.auth.onAuthStateChange((_event, session) => setTimeout(() => accept(session), 0));
+  supabase.auth.getSession().then(async ({ data, error }) => {
+    if (data.session?.user.is_anonymous) await supabase.auth.signOut({ scope: "local" });
+    if (error) set({ me: null, error: error.message });
+    accept(data.session?.user.is_anonymous ? null : data.session);
   });
 }
 
-export async function signIn(name: string) {
-  const { data, error } = await getSupabase().auth.signInAnonymously({ options: { data: { name } } });
-  const legacy = readLegacy();
-  if (error || !data.session) {
-    // Offline or sign-in disabled: someone with data from before sign-in can keep working locally.
-    if (legacy) return set({ me: legacy, error: "Not signed in. Changes stay on this device for now." });
-    const reason = !navigator.onLine
-      ? "You're offline. Connect once to sign in."
-      : /anonymous/i.test(error?.message ?? "")
-        ? "Sign-in isn't switched on yet. In Supabase, enable anonymous sign-ins."
-        : (error?.message ?? "Couldn't sign in.");
-    return set({ me: null, error: reason });
-  }
-  if (legacy) {
-    await adoptLocalData(legacy.id, data.session.user.id);
-    localStorage.removeItem(LEGACY_KEY);
-  }
-  set({ me: fromSession(data.session) });
+export async function signInWithGoogle() {
+  if (!navigator.onLine) return set({ me: null, error: "You're offline. Connect once to sign in." });
+  const { error } = await getSupabase().auth.signInWithOAuth({
+    provider: "google",
+    options: { redirectTo: window.location.href },
+  });
+  if (error) set({ me: null, error: error.message });
+}
+
+/** Signs out and clears this device's copy, so the next person doesn't see or upload it. */
+export async function signOut() {
+  await getSupabase().auth.signOut({ scope: "local" });
+  db.close();
+  await db.delete();
+  // A full reload on purpose: the app needs a fresh database instance after deleting this one.
+  // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+  window.location.assign("/app");
 }
 
 function subscribe(listener: () => void) {
