@@ -1,0 +1,95 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: light;
+  --bg: #f3f4ee;
+  --surface: #ffffff;
+  --surface-2: #e9ece3;
+  --ink: #142019;
+  --muted: #5f6b63;
+  --line: #dce1d6;
+  --accent: #1d5c3c;
+  --accent-ink: #ffffff;
+  --ball: #d6f15c;
+  --ball-ink: #1a3524;
+  --lvl-0: #1d7a4b;
+  --lvl-1: #b0700f;
+  --lvl-2: #c04a32;
+  --lvl-f: #5a4ec2;
+  --warn: #a85b06;
+  --danger: #b42318;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --bg: #0e1411;
+    --surface: #161e19;
+    --surface-2: #202a24;
+    --ink: #edf2ec;
+    --muted: #97a39b;
+    --line: #2a352e;
+    --accent: #9ad57a;
+    --accent-ink: #0e1411;
+    --ball: #d6f15c;
+    --ball-ink: #1a3524;
+    --lvl-0: #6fcf97;
+    --lvl-1: #f0b64a;
+    --lvl-2: #f08a6c;
+    --lvl-f: #a99cff;
+    --warn: #f0b64a;
+    --danger: #ff8a7a;
+  }
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-accent: var(--accent);
+  --color-accent-ink: var(--accent-ink);
+  --color-ball: var(--ball);
+  --color-ball-ink: var(--ball-ink);
+  --color-lvl-0: var(--lvl-0);
+  --color-lvl-1: var(--lvl-1);
+  --color-lvl-2: var(--lvl-2);
+  --color-lvl-f: var(--lvl-f);
+  --color-warn: var(--warn);
+  --color-danger: var(--danger);
+  --font-sans: var(--font-body), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-heading), var(--font-body), ui-sans-serif, system-ui, sans-serif;
+}
+
+body {
+  background: var(--bg);
+  color: var(--ink);
+  -webkit-tap-highlight-color: transparent;
+}
+
+dialog.sheet {
+  margin: auto auto 0;
+  width: 100%;
+  max-width: 36rem;
+  max-height: 92dvh;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-bottom: 0;
+  border-radius: 1.25rem 1.25rem 0 0;
+  background: var(--surface);
+  color: var(--ink);
+}
+
+dialog.sheet::backdrop {
+  background: rgb(0 0 0 / 0.45);
+}
+
+@media (min-width: 640px) {
+  dialog.sheet {
+    margin: auto;
+    border-bottom: 1px solid var(--line);
+    border-radius: 1.25rem;
+  }
+}
