@@ -190,64 +190,55 @@ function ScoreEntry({
   onCancel?: () => void;
 }) {
   const online = useOnline();
-  const needed = Math.ceil(rules.bestOf / 2);
-  const [games, setGames] = useState<GameScore[]>(() => initial ?? Array.from({ length: needed }, () => ({ a: 0, b: 0 })));
-  const [saving, setSaving] = useState(false);
   const matchRules = { ...rules, target: match.target };
-  const check = checkMatch(games, matchRules);
-  const touched = games.some((g) => g.a || g.b);
-  const canAddGame = !check.valid && games.length < rules.bestOf && games.every((g) => checkGame(g, matchRules).valid);
+  /** The winner's score for a given loser's score: the target, or win-by more in a longer game, never past the cap. */
+  const winningScore = (loser: number) => {
+    const score = Math.max(match.target, loser + rules.winBy);
+    return rules.cap ? Math.min(rules.cap, score) : score;
+  };
+  const [games, setGames] = useState<GamePick[]>(() =>
+    initial?.length ? initial.map((g) => pickFromScore(g, winningScore)) : [{}],
+  );
+  const [saving, setSaving] = useState(false);
+  const scores = games.map(scoreOf(winningScore));
+  const complete = scores.filter((s): s is GameScore => s !== null);
+  const check = complete.length === games.length ? checkMatch(complete, matchRules) : null;
   const names = { a: sideName(view, match.sideA), b: sideName(view, match.sideB) };
-
-  const set = (index: number, side: "a" | "b", value: number) =>
-    setGames((current) => current.map((g, i) => (i === index ? { ...g, [side]: Math.max(0, Math.min(99, value)) } : g)));
-  /** Fill in the winning score given the loser's score. */
-  const win = (index: number, side: "a" | "b") => {
-    const other = games[index][side === "a" ? "b" : "a"];
-    const score = Math.max(match.target, other + rules.winBy);
-    set(index, side, rules.cap ? Math.min(rules.cap, score) : score);
+  const problem = (score: GameScore | null) => {
+    if (!score) return undefined;
+    const result = checkGame(score, matchRules);
+    return result.valid ? undefined : result.reason;
   };
 
+  /** Update one game; in best-of matches, open the next game once this one is done and the match isn't decided. */
+  const update = (index: number, change: Partial<GamePick>) =>
+    setGames((current) => {
+      const next = current.slice(0, index + 1).map((g, i) => (i === index ? { ...g, ...change } : g));
+      const done = next.map(scoreOf(winningScore));
+      const allDone = done.every((s) => s !== null && checkGame(s, matchRules).valid);
+      if (allDone && next.length < rules.bestOf && !checkMatch(done as GameScore[], matchRules).valid) next.push({});
+      return next;
+    });
+
   return (
-    <div className="grid gap-5">
-      {games.map((game, index) => (
-        <div key={index} className="grid gap-3">
-          {games.length > 1 && <p className="text-xs font-semibold uppercase tracking-wide text-muted">Game {index + 1}</p>}
-          {(["a", "b"] as const).map((side) => (
-            <div key={side} className="grid gap-1.5">
-              <span className="truncate text-sm font-medium">{names[side]}</span>
-              <div className="flex items-center gap-2">
-                <Button variant="secondary" size="lg" className="w-14 px-0" aria-label={`Lower ${names[side]} score`} onClick={() => set(index, side, game[side] - 1)}>
-                  <Icon name="minus" />
-                </Button>
-                <input
-                  value={String(game[side])}
-                  inputMode="numeric"
-                  aria-label={`${names[side]} score`}
-                  onFocus={(e) => e.target.select()}
-                  onChange={(e) => set(index, side, Number(e.target.value.replace(/\D/g, "")) || 0)}
-                  className="h-14 w-20 rounded-xl border border-line bg-surface text-center font-display text-3xl font-semibold tabular-nums outline-none focus:border-accent"
-                />
-                <Button variant="secondary" size="lg" className="w-14 px-0" aria-label={`Raise ${names[side]} score`} onClick={() => set(index, side, game[side] + 1)}>
-                  <Icon name="plus" />
-                </Button>
-                <Button variant="ghost" size="lg" className="ml-auto px-3" onClick={() => win(index, side)}>
-                  Won
-                </Button>
-              </div>
-            </div>
-          ))}
-        </div>
+    <div className="grid gap-6">
+      {games.map((pick, index) => (
+        <GameEntry
+          key={index}
+          number={games.length > 1 || rules.bestOf > 1 ? index + 1 : undefined}
+          pick={pick}
+          names={names}
+          target={match.target}
+          cap={rules.cap}
+          winningScore={winningScore}
+          score={scores[index]}
+          invalid={problem(scores[index])}
+          onChange={(change) => update(index, change)}
+        />
       ))}
 
-      {canAddGame && (
-        <Button variant="secondary" onClick={() => setGames((current) => [...current, { a: 0, b: 0 }])}>
-          Add game {games.length + 1}
-        </Button>
-      )}
-
-      <p className={cx("text-sm font-medium", check.valid ? "text-accent" : touched ? "text-warn" : "text-muted")}>
-        {check.valid ? `${names[check.winner]} win` : touched ? check.reason : rulesText(rules, match.target)}
+      <p className={cx("text-sm font-medium", check?.valid ? "text-accent" : check ? "text-warn" : "text-muted")}>
+        {check?.valid ? `${names[check.winner]} ${names[check.winner].includes(" / ") ? "win" : "wins"}` : check ? check.reason : rulesText(rules, match.target)}
       </p>
       {!online && <p className="-mt-3 text-xs text-muted">You&apos;re offline. The score is saved on this device.</p>}
 
@@ -260,10 +251,10 @@ function ScoreEntry({
         <Button
           size="lg"
           className="flex-1"
-          disabled={!check.valid || saving}
+          disabled={!check?.valid || saving}
           onClick={async () => {
             setSaving(true);
-            await onSave(games);
+            await onSave(complete);
             setSaving(false);
           }}
         >
@@ -271,5 +262,158 @@ function ScoreEntry({
         </Button>
       </div>
     </div>
+  );
+}
+
+/**
+ * One game, entered by tapping: who won, then the other side's score (the winner's fills in).
+ * "Exact scores" switches to − / + for anything unusual, like a game stopped by a time cap.
+ */
+type GamePick = { winner?: "a" | "b"; loser?: number; exact?: GameScore };
+
+const scoreOf =
+  (winningScore: (loser: number) => number) =>
+  (pick: GamePick): GameScore | null => {
+    if (pick.exact) return pick.exact;
+    if (!pick.winner || pick.loser === undefined) return null;
+    const win = winningScore(pick.loser);
+    return pick.winner === "a" ? { a: win, b: pick.loser } : { a: pick.loser, b: win };
+  };
+
+/** A saved score as taps when it's a normal result; otherwise exact. */
+function pickFromScore(game: GameScore, winningScore: (loser: number) => number): GamePick {
+  const winner = game.a > game.b ? "a" : "b";
+  const loser = Math.min(game.a, game.b);
+  return game.a !== game.b && winningScore(loser) === Math.max(game.a, game.b) ? { winner, loser } : { exact: game };
+}
+
+function GameEntry({
+  number,
+  pick,
+  names,
+  target,
+  cap,
+  winningScore,
+  score,
+  invalid,
+  onChange,
+}: {
+  number?: number;
+  pick: GamePick;
+  names: { a: string; b: string };
+  target: number;
+  cap?: number;
+  winningScore: (loser: number) => number;
+  score: GameScore | null;
+  invalid?: string;
+  onChange: (change: Partial<GamePick>) => void;
+}) {
+  const [longer, setLonger] = useState(() => pick.loser !== undefined && pick.loser >= target);
+  const loserSide = pick.winner === "a" ? "b" : "a";
+  // Losing scores up to one short of the target; a longer game goes past it (up to the cap, if there is one).
+  const regular = Array.from({ length: target }, (_, i) => i);
+  const maxLonger = cap ? cap - 1 : target + 11;
+  const extra = Array.from({ length: Math.max(0, maxLonger - target + 1) }, (_, i) => target + i);
+  const label = (text: string) => <p className="text-xs font-semibold uppercase tracking-wide text-muted">{text}</p>;
+
+  return (
+    <section className="grid gap-3" aria-label={number ? `Game ${number}` : "Score"}>
+      <div className="flex items-baseline justify-between gap-3">
+        {number ? <h3 className="font-display font-semibold">Game {number}</h3> : <span />}
+        {score && (
+          <span className="font-display text-2xl font-bold tabular-nums" aria-live="polite">
+            {score.a} – {score.b}
+          </span>
+        )}
+      </div>
+
+      {pick.exact ? (
+        <>
+          {(["a", "b"] as const).map((side) => (
+            <div key={side} className="flex items-center gap-2">
+              <span className="min-w-0 flex-1 truncate text-sm font-medium">{names[side]}</span>
+              <Button
+                variant="secondary"
+                size="lg"
+                className="w-14 px-0"
+                aria-label={`Lower ${names[side]} score`}
+                onClick={() => onChange({ exact: { ...pick.exact!, [side]: Math.max(0, pick.exact![side] - 1) } })}
+              >
+                <Icon name="minus" />
+              </Button>
+              <span className="w-12 text-center font-display text-3xl font-semibold tabular-nums" aria-label={`${names[side]} score`}>
+                {pick.exact![side]}
+              </span>
+              <Button
+                variant="secondary"
+                size="lg"
+                className="w-14 px-0"
+                aria-label={`Raise ${names[side]} score`}
+                onClick={() => onChange({ exact: { ...pick.exact!, [side]: Math.min(99, pick.exact![side] + 1) } })}
+              >
+                <Icon name="plus" />
+              </Button>
+            </div>
+          ))}
+          <button type="button" className="justify-self-start text-sm font-medium text-accent" onClick={() => onChange({ exact: undefined })}>
+            Back to quick entry
+          </button>
+        </>
+      ) : (
+        <>
+          {label("Who won?")}
+          <div className="grid gap-2 sm:grid-cols-2">
+            {(["a", "b"] as const).map((side) => (
+              <button
+                key={side}
+                type="button"
+                aria-pressed={pick.winner === side}
+                onClick={() => onChange({ winner: side })}
+                className={cx(
+                  "min-h-14 rounded-xl border-2 px-4 py-2 text-left font-semibold transition active:scale-[0.99]",
+                  pick.winner === side ? "border-accent bg-accent/10" : "border-line bg-surface hover:border-accent/50",
+                )}
+              >
+                {names[side]}
+              </button>
+            ))}
+          </div>
+
+          {pick.winner && (
+            <>
+              {label(`${names[loserSide]} scored`)}
+              <div className="grid grid-cols-6 gap-2">
+                {(longer ? extra : regular).map((n) => (
+                  <button
+                    key={n}
+                    type="button"
+                    aria-pressed={pick.loser === n}
+                    aria-label={`${names[loserSide]} scored ${n}`}
+                    onClick={() => onChange({ loser: n })}
+                    className={cx(
+                      "h-12 rounded-xl border font-display text-lg font-semibold tabular-nums transition active:scale-[0.96]",
+                      pick.loser === n ? "border-accent bg-accent text-accent-ink" : "border-line bg-surface hover:border-accent/50",
+                    )}
+                  >
+                    {n}
+                  </button>
+                ))}
+              </div>
+              <div className="flex flex-wrap gap-x-5 gap-y-2">
+                {extra.length > 0 && (
+                  <button type="button" className="text-sm font-medium text-accent" onClick={() => setLonger((v) => !v)}>
+                    {longer ? `Back to 0–${target - 1}` : `Longer game? (${winningScore(target)}–${target} and up)`}
+                  </button>
+                )}
+                <button type="button" className="text-sm font-medium text-muted" onClick={() => onChange({ exact: score ?? { a: 0, b: 0 } })}>
+                  Exact scores
+                </button>
+              </div>
+            </>
+          )}
+        </>
+      )}
+      {invalid && <p className="text-sm text-warn">{invalid}</p>}
+    </section>
   );
 }
