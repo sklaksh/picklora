@@ -1,15 +1,29 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { googleButtonAvailable, renderGoogleButton } from "@/lib/googleButton";
 import { signInWithGoogle, useAuth } from "@/lib/me";
 import { Button, Logo } from "./ui";
 
 /** Everything in the app needs a Google account; show the sign-in screen until there is one. */
 export function AppShell({ children }: { children: ReactNode }) {
   const { me, error } = useAuth();
-  const [busy, setBusy] = useState(false);
-  // Render pages while auth loads (server render, first paint); only ask once we know there's no account.
   if (me !== null) return <>{children}</>;
+  // Render pages while auth loads (server render, first paint); only ask once we know there's no account.
+  return <SignIn authError={error} />;
+}
+
+function SignIn({ authError }: { authError?: string }) {
+  const buttonRef = useRef<HTMLDivElement>(null);
+  // Google's own button is preferred: its consent screen names picklora.com. The redirect is the fallback.
+  const [fallback, setFallback] = useState(() => !googleButtonAvailable());
+  const [error, setError] = useState<string | undefined>();
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (fallback || !buttonRef.current) return;
+    renderGoogleButton(buttonRef.current, setError).catch(() => setFallback(true));
+  }, [fallback]);
 
   return (
     <div className="mx-auto grid max-w-sm gap-6 py-16">
@@ -18,20 +32,24 @@ export function AppShell({ children }: { children: ReactNode }) {
         <h1 className="font-display text-2xl font-semibold">Sign in to Picklora</h1>
         <p className="mt-1 text-sm text-muted">Use your Google account to create sessions, join public ones, or enter a private session&apos;s code.</p>
       </div>
-      {error && <p className="text-sm text-danger">{error}</p>}
-      <Button
-        size="lg"
-        variant="secondary"
-        disabled={busy}
-        onClick={async () => {
-          setBusy(true);
-          await signInWithGoogle();
-          setBusy(false);
-        }}
-      >
-        <GoogleMark />
-        {busy ? "Opening Google…" : "Continue with Google"}
-      </Button>
+      {(error ?? authError) && <p className="text-sm text-danger">{error ?? authError}</p>}
+      {fallback ? (
+        <Button
+          size="lg"
+          variant="secondary"
+          disabled={busy}
+          onClick={async () => {
+            setBusy(true);
+            await signInWithGoogle();
+            setBusy(false);
+          }}
+        >
+          <GoogleMark />
+          {busy ? "Opening Google…" : "Continue with Google"}
+        </Button>
+      ) : (
+        <div ref={buttonRef} className="flex min-h-11 justify-center" aria-label="Sign in with Google" />
+      )}
     </div>
   );
 }
