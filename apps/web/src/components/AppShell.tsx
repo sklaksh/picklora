@@ -1,66 +1,45 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { googleButtonAvailable, renderGoogleButton } from "@/lib/googleButton";
-import { signInWithGoogle, useAuth } from "@/lib/me";
-import { Button, Logo } from "./ui";
+import { usePathname } from "next/navigation";
+import type { ReactNode } from "react";
+import { useAuth } from "@/lib/me";
+import { GoogleSignIn } from "./GoogleSignIn";
+import { Logo } from "./ui";
 
 /** Everything in the app needs a Google account; show the sign-in screen until there is one. */
 export function AppShell({ children }: { children: ReactNode }) {
-  const { me, error } = useAuth();
-  if (me !== null) return <>{children}</>;
+  const { me } = useAuth();
   // Render pages while auth loads (server render, first paint); only ask once we know there's no account.
-  return <SignIn authError={error} />;
+  if (me !== null) return <>{children}</>;
+  return <SignIn />;
 }
 
-function SignIn({ authError }: { authError?: string }) {
-  const buttonRef = useRef<HTMLDivElement>(null);
-  // Google's own button is preferred: its consent screen names picklora.com. The redirect is the fallback.
-  const [fallback, setFallback] = useState(() => !googleButtonAvailable());
-  const [error, setError] = useState<string | undefined>();
-  const [busy, setBusy] = useState(false);
-
-  useEffect(() => {
-    if (fallback || !buttonRef.current) return;
-    renderGoogleButton(buttonRef.current, setError).catch(() => setFallback(true));
-  }, [fallback]);
+/** Explains why sign-in is needed based on where the person was headed. After signing in they stay on that page. */
+function SignIn() {
+  const pathname = usePathname();
+  const code = pathname.match(/^\/app\/j\/([A-Za-z0-9]{4})$/)?.[1]?.toUpperCase();
+  const invited = pathname.startsWith("/app/s/");
 
   return (
     <div className="mx-auto grid max-w-sm gap-6 py-16">
       <Logo />
       <div>
-        <h1 className="font-display text-2xl font-semibold">Sign in to Picklora</h1>
-        <p className="mt-1 text-sm text-muted">Use your Google account to create sessions, join public ones, or enter a private session&apos;s code.</p>
+        <h1 className="font-display text-2xl font-semibold">
+          {code ? (
+            <>
+              Sign in to join with code <span className="tracking-[0.15em]">{code}</span>
+            </>
+          ) : invited ? (
+            "Sign in to open the session you were invited to"
+          ) : (
+            "Sign in to Picklora"
+          )}
+        </h1>
+        <p className="mt-1 text-sm text-muted">
+          {code || invited ? "One tap with Google and you're in." : "Use your Google account to create sessions, join public ones, or enter a private session's code."}
+        </p>
       </div>
-      {(error ?? authError) && <p className="text-sm text-danger">{error ?? authError}</p>}
-      {fallback ? (
-        <Button
-          size="lg"
-          variant="secondary"
-          disabled={busy}
-          onClick={async () => {
-            setBusy(true);
-            await signInWithGoogle();
-            setBusy(false);
-          }}
-        >
-          <GoogleMark />
-          {busy ? "Opening Google…" : "Continue with Google"}
-        </Button>
-      ) : (
-        <div ref={buttonRef} className="flex min-h-11 justify-center" aria-label="Sign in with Google" />
-      )}
+      <GoogleSignIn />
     </div>
-  );
-}
-
-function GoogleMark() {
-  return (
-    <svg viewBox="0 0 48 48" className="size-5" aria-hidden>
-      <path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.9 1.2 8 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z" />
-      <path fill="#FF3D00" d="m6.3 14.7 6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.9 1.2 8 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z" />
-      <path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z" />
-      <path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z" />
-    </svg>
   );
 }

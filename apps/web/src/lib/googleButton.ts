@@ -18,6 +18,9 @@ interface GoogleId {
     ux_mode?: "popup";
   }): void;
   renderButton(parent: HTMLElement, options: Record<string, unknown>): void;
+  /** One Tap: Google's "Continue as …" card for people already signed in to Google on this device. */
+  prompt(): void;
+  cancel(): void;
 }
 declare global {
   interface Window {
@@ -56,7 +59,7 @@ export const googleButtonAvailable = () => !!CLIENT_ID;
  * Renders Google's sign-in button into `parent`. Rejects if Google's script can't load,
  * so the caller can fall back to the redirect flow.
  */
-export async function renderGoogleButton(parent: HTMLElement, onError: (message: string) => void) {
+export async function renderGoogleButton(parent: HTMLElement, onError: (message: string) => void, options: { oneTap?: boolean } = {}) {
   if (!CLIENT_ID) throw new Error("No Google client ID configured");
   const [google, [raw, hashed]] = await Promise.all([loadScript(), makeNonce()]);
   google.initialize({
@@ -76,6 +79,13 @@ export async function renderGoogleButton(parent: HTMLElement, onError: (message:
     shape: "pill",
     text: "continue_with",
     logo_alignment: "left",
-    width: Math.min(400, parent.clientWidth || 320),
+    // Google pads its frame about 20px beyond this width; keep the frame inside the container.
+    width: Math.min(400, (parent.clientWidth || 340) - 20),
   });
+  if (options.oneTap) google.prompt();
+}
+
+/** Hide the One Tap card, e.g. when leaving the sign-in screen. */
+export function cancelOneTap() {
+  window.google?.accounts.id.cancel();
 }

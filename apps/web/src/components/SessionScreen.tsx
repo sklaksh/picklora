@@ -55,7 +55,9 @@ function SessionView({ session, participants, events, sync }: { session: Session
     setTimeout(() => setCopied(null), 2000);
   };
   const share = async () => {
-    const url = `${window.location.origin}/app/s/${session.id}`;
+    // Private sessions share the join link, which carries the code, so one tap gets friends in.
+    const url =
+      isPrivate && session.joinCode ? `${window.location.origin}/app/j/${session.joinCode}` : `${window.location.origin}/app/s/${session.id}`;
     const text = isPrivate && session.joinCode ? `Join ${session.name} on Picklora. Code: ${session.joinCode}` : `Join ${session.name} on Picklora`;
     if (navigator.share) {
       await navigator.share({ title: session.name, text, url }).catch(() => {});

@@ -7,10 +7,12 @@ const heading = Space_Grotesk({ variable: "--font-heading", subsets: ["latin"], 
 
 export const metadata: Metadata = {
   title: "Picklora",
-  description: "Run pickleball sessions: round robins, brackets, courts and live standings.",
+  description: "Join your group's pickleball session, see your next match, enter scores and follow live standings from your phone.",
 };
 
 export const viewport: Viewport = {
+  // Lets content use the full screen on notched iPhones/iPads; layouts pad with safe-area insets.
+  viewportFit: "cover",
   themeColor: [
     { media: "(prefers-color-scheme: light)", color: "#f3f4ee" },
     { media: "(prefers-color-scheme: dark)", color: "#0e1411" },

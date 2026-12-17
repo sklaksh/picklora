@@ -137,17 +137,20 @@ function CourtsTab({ data, view, onOpen }: { data: EventData; view: EventView; o
           All matches played. See <strong>Standings</strong>, or add rounds from <strong>Players</strong>.
         </Card>
       )}
-      {courts.map((court) => {
-        const match = view.matches.find((m) => m.state === "on_court" && m.court === court);
-        if (match) return <MatchCard key={court} match={match} view={view} onOpen={onOpen} />;
-        const elsewhere = data.courts.some((slot) => slot.court === court && slot.eventId !== data.event.id);
-        return (
-          <div key={court} className="flex items-center gap-3 rounded-2xl border border-dashed border-line p-4 text-sm text-muted">
-            <span className="rounded-md bg-surface-2 px-2 py-1 text-xs font-bold">Court {court}</span>
-            {elsewhere ? "In use by another event" : finished ? "Free" : "Open: waiting for players"}
-          </div>
-        );
-      })}
+      {/* Tablets courtside: courts side by side. */}
+      <div className="grid gap-3 sm:grid-cols-2">
+        {courts.map((court) => {
+          const match = view.matches.find((m) => m.state === "on_court" && m.court === court);
+          if (match) return <MatchCard key={court} match={match} view={view} onOpen={onOpen} />;
+          const elsewhere = data.courts.some((slot) => slot.court === court && slot.eventId !== data.event.id);
+          return (
+            <div key={court} className="flex items-center gap-3 rounded-2xl border border-dashed border-line p-4 text-sm text-muted">
+              <span className="rounded-md bg-surface-2 px-2 py-1 text-xs font-bold">Court {court}</span>
+              {elsewhere ? "In use by another event" : finished ? "Free" : "Open: waiting for players"}
+            </div>
+          );
+        })}
+      </div>
       {ready.length > 0 && (
         <section className="mt-4">
           <h2 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted">Up next</h2>
