@@ -29,6 +29,8 @@ export interface Participant {
   userId?: Id;
   name: string;
   rating?: number;
+  /** Who added them; they can take them back out. Set by the server from the pushing account. */
+  addedBy?: Id;
   createdAt: number;
 }
 

@@ -127,6 +127,7 @@ const toLocal = {
     userId: r.user_id ?? undefined,
     name: r.name,
     rating: r.rating === null ? undefined : Number(r.rating),
+    addedBy: r.added_by ?? undefined,
     createdAt: Number(r.created_at),
   }),
   events: (r: any): EventRecord => ({

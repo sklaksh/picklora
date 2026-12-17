@@ -56,9 +56,14 @@ export default function HomePage() {
       <header className="flex items-center justify-between py-5">
         <Logo />
         {me && (
-          <Link href="/app/account" aria-label="Your account" className="rounded-full ring-accent/40 hover:ring-2">
-            <Avatar me={me} />
-          </Link>
+          <div className="flex items-center gap-2">
+            <ButtonLink href="/app/groups" variant="ghost" size="sm">
+              <Icon name="users" className="size-4" /> Groups
+            </ButtonLink>
+            <Link href="/app/account" aria-label="Your account" className="rounded-full ring-accent/40 hover:ring-2">
+              <Avatar me={me} />
+            </Link>
+          </div>
         )}
       </header>
 

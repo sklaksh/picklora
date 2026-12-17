@@ -7,7 +7,8 @@ Picklora runs pickleball **sessions**: anyone creates one, players join, an orga
 | Term | Meaning |
 |---|---|
 | Session | An event at a venue with date/time, number of courts, and participants. May contain one or more events. |
-| Participant | A signed-in user or an organizer-added guest (name only). Optional DUPR rating. |
+| Participant | A signed-in user or a guest (name only) someone added. Optional DUPR rating. Records who added them. |
+| Group | A saved set of players (accounts or guests) with a unique name, for adding everyone to a session at once. Not tied to any session. |
 | Event | One format run within a session (e.g. "Advanced triple elim"). Has a play mode, format, scoring rules, and a random seed. |
 | Play mode | `singles`, `doubles_fixed` (fixed teams), `doubles_rotating` (new partners each round). |
 | Entry | What competes: a player (singles) or a team (fixed doubles). Rotating doubles has player entries and per-match pairings. |
@@ -21,13 +22,28 @@ Picklora runs pickleball **sessions**: anyone creates one, players join, an orga
 |---|---|
 | Create a session | Any signed-in user (becomes organizer) |
 | Add co-organizers | Organizers |
-| Join a session | Any signed-in user. Organizers can add guest players. |
+| Join a session | Any signed-in user: public sessions directly, private ones with the join code |
+| Add players to a session (one at a time or a whole group) | Organizers and anyone playing in it |
+| Remove a player from a session | Organizers; the player themselves; whoever added them. Not once they're in an event. |
 | Create/edit events, generate or reschedule, check-in, withdraw players | Organizers |
 | Enter the first score for a match | Any joined participant |
 | Edit a saved score / restore a previous save | Organizers only |
-| View session, schedule, standings | Anyone with the link (read-only) |
+| View session, schedule, standings | Public: anyone signed in. Private: members and people who entered the code. |
+| Create a group | Any signed-in user, from the Groups page (pick players first) or from the players of a session they're in |
+| Rename a group, add/remove its members, delete it | The group's creator |
+| Overwrite a group with a session's players (unticking anyone to leave out) | The group's creator |
+| See a group | Its creator and members. Members can leave. |
+| Save a copy of a group as your own (new random name, same players) | Anyone who can see it |
 
-Auth: name-only accounts (Supabase anonymous sign-in): type a name, get a real account. Chosen because Supabase's built-in email allows only a few emails per hour; email can be linked to accounts later. Opening a session link registers the person as a viewer (`view_session`), so sessions can't be listed by strangers. Permissions are enforced with Postgres row-level security, not only in the UI; schema in `supabase/migrations/0001_init.sql`.
+**Auth:** Google sign-in only, using Google's own button and One Tap (Google Identity Services) so the consent screen names picklora.com. The ID token goes to Supabase (`signInWithIdToken`, hashed nonce). "Use a different Google account" sends the user to Google's account chooser (`prompt=select_account`, `response_type=id_token`) and back to `/app`, which needs `<origin>/app` registered as a redirect URI. Signing out calls `disableAutoSelect` so One Tap doesn't sign the same account back in. Anonymous accounts from early testing are refused by restrictive RLS policies on every table.
+
+**Public / private sessions:** private by default. Every session gets a server-assigned 4-character code (letters and digits without look-alikes, case-insensitive). Entering it (`join_with_code`, rate-limited to 10 tries per 10 minutes) unlocks the session. Share links for private sessions are `/app/j/<code>`, which join in one tap after sign-in. A session link alone doesn't open a private session.
+
+**Groups:** a group always has at least one player; the owner doesn't have to be one of them. You can't create an empty group, and the owner can't remove the last player (delete the group instead). If the last member leaves, the server deletes the group. An owner can't have two groups with exactly the same people. Accounts match by Google account; guests match by exact spelling, ignoring case ("ANA" = "Ana", "Anna" ≠ "Ana"). Saving such a group (new, overwrite, copy, or a member edit) is refused, naming the existing group with a button to open it. Other people's groups don't count, which is why you can copy someone's group once. Names are unique across everyone, ignoring case and spacing.
+
+**Group saves run on the server** (`0004_group_saves.sql`). `create_group(name, owner_name, members)` and `set_group_members(group_id, members)` check every rule in one transaction, under a per-owner lock so two devices can't save the same group at once. The app sends the full resulting player list for every change: create, overwrite, add, remove, copy. Refusals use their own error codes: `PGDUP`, where details and hint carry the existing group's id and name, and `PGEMP` for an empty group. Direct inserts into `groups` and `group_members` are closed. The only direct writes left are renaming and deleting a group (owner) and leaving it (member). A deferred trigger deletes groups left with no players. A new group gets a random pickleball name of up to five words (e.g. "Sneaky Kitchen Coyotes", "Bandits of the Baseline"). Groups need a connection, because uniqueness is checked by the server. Adding a group to a session copies in its members who aren't already there, matching accounts by id and guests by name; from then on they're ordinary players and work offline.
+
+Permissions are enforced with Postgres row-level security, not only in the UI. Schema: `supabase/migrations/0001_init.sql` (core), `0002_accounts.sql` (visibility, join codes), `0003_groups.sql` (groups, `participants.added_by`), `0004_group_saves.sql` (server-side group saves).
 
 ## 3. Formats
 
@@ -154,7 +170,12 @@ npm workspaces, TypeScript strict, Vitest.
 - **Sync status always visible:** Synced / Offline (n pending) / Conflict.
 - **Nothing silent:** reschedules show a preview (kept / removed / new); conflicts show history.
 
-Screens: Home (my sessions) · New session · Session lobby (participants, join, guests, events, share link) · Event setup (format → mode → scoring → estimate → generate) · Live event (Courts / Schedule / Bracket / Standings tabs) · Score entry sheet · Match history · Roster change + reschedule preview · Player view (my next match, court, standings).
+- **Phones and tablets first:** most use is on iPhones, Android phones and iPads. Touch targets at least 44px, safe-area padding for notches, two-column court board on tablets. Test at phone (390px) and iPad (820px) widths.
+- **Every player has an icon:** an animal on a colored disc, picked from their account id (guests: their name), so the same person looks the same everywhere. 480 combinations.
+
+Screens: Landing (Google sign-in, One Tap, "Have a code?") · Home (upcoming, open to everyone, past with results; links to Groups and Account) · New session (venue picker, private/public) · Session lobby (participants, join, add player, add a group, save players as a group, join code, share) · Groups list · Group (rename, members, add from people you've played with or a guest, delete / leave) · Event setup (format → mode → scoring → estimate → generate) · Live event (Courts / Schedule / Bracket / Standings tabs) · Score entry sheet · Match history · Roster change + reschedule preview · Player view (my next match, court, standings) · Account (sign out).
+
+**Venue picker:** a location button lists the nearest pickleball courts (Places Text Search, "pickleball courts", ranked by distance). Typing shows Google place suggestions (Places Autocomplete, US only, one session token per search). The user's three most recent past venues appear below a divider and work offline. Needs `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY`: a browser key restricted to the site's domains, the Places API (New) only, and a daily quota cap. Without a key, only recent venues show.
 
 Brackets show one tab per level (Winners / Losers A / Losers B / Finals) plus a "what's next for me" view.
 
@@ -163,23 +184,30 @@ Brackets show one tab per level (Winners / Losers A / Losers B / Finals) plus a 
 Non-commercial use among friends for now, so free tiers:
 - **Vercel** (Hobby) for the Next.js app, **Supabase** (free) for database/auth/realtime. Note: free Supabase projects pause after ~1 week idle.
 - **Region:** Supabase in us-west-2 (Oregon), close to Phoenix. Phones talk to the database directly, so its region sets most of the latency.
-- **picklora.com:** one app — landing at `/`, public session links at `/s/<id>`, signed-in app under `/app`.
-- **Email:** Resend from `noreply@picklora.com` for magic links (Supabase's built-in email is heavily rate-limited).
+- **picklora.com:** one app — landing at `/`, the signed-in app under `/app`. Session links are `/app/s/<id>`; join links are `/app/j/<code>`.
+- **Environment:** `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` (or `..._ANON_KEY` from Vercel's Supabase integration), `NEXT_PUBLIC_GOOGLE_CLIENT_ID`, `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY`. All are public by design; secrets (Supabase access token, Google client secret) stay in the gitignored `.env.supabase` and Supabase's auth settings.
+- **Google Cloud OAuth client:** JavaScript origins and `/app` redirect URIs for picklora.com, www.picklora.com, localhost:3210 and the Vercel URLs.
 - Move to Vercel Pro + Supabase Pro if it goes commercial.
 
-## 7. Data model (initial)
+## 7. Data model
+
+Synced to the device (Dexie, with an outbox), except where noted.
 
 | Table | Key fields |
 |---|---|
-| `profiles` | id, name, avatar, dupr_rating |
-| `sessions` | id, name, venue, starts_at, court_count, is_dupr, created_by |
-| `session_organizers` | session_id, user_id |
-| `participants` | id, session_id, user_id (nullable for guests), display_name, dupr_rating, status (joined / checked_in / withdrawn) |
-| `events` | id, session_id, format, play_mode, scoring_rules (json), elimination_k, standings_policy, random_seed |
-| `entries` | id, event_id, participant_ids, seed |
-| `schedule_revisions` | id, event_id, revision, reason, created_by, created_at |
-| `matches` | id, event_id, revision_id, round, court, side_a, side_b, bracket_level, target_points, status (scheduled / in_progress / completed / void / cancelled) |
-| `score_saves` | id, match_id, scores (json), saved_by, device_time, server_time, was_offline, superseded_by |
+| `sessions` | id, name, venue, starts_at, courts, is_dupr, visibility (public / private), join_code (server-assigned), created_by |
+| `session_organizers` | session_id, user_id (creator added by trigger) |
+| `session_viewers` | session_id, user_id: people who entered a private session's code |
+| `participants` | id, session_id, user_id (null for guests), name, rating, added_by (server default `auth.uid()`) |
+| `events` | id, session_id, name, format, mode, k, rules (json), targets, rounds, seed, entries (json), withdrawn, exclude_withdrawn, revision |
+| `matches` | id, event_id, session_id, revision, round, position, side_a, side_b, cancelled |
+| `court_slots` | match_id, session_id, event_id, court (unique per session + court), assigned_at |
+| `score_saves` | id, match_id, side_a, side_b, games (json), saved_by, saved_by_user, device_time, base_save_id, offline. Append-only. |
+| `join_attempts` | user_id, attempted_at (server only; rate limit) |
+| `groups` | id, name (unique ignoring case), created_by, owner_name (lists show "by <first name>") (server only) |
+| `group_members` | id, group_id, user_id (null for guests), name, rating (server only) |
+
+Standings, brackets, per-match targets and court assignments are derived on the device from these.
 
 ## 8. Build order (Phase 1)
 1. Monorepo scaffold. Engine: round robin (3 play modes), standings, rescheduling after roster changes, K-loss elimination with per-level scoring, time estimate. Thorough tests.
@@ -189,4 +217,4 @@ Non-commercial use among friends for now, so free tiers:
 5. Live read-only player view: my next match, my court, standings.
 
 ## 9. Later
-Pool play → bracket, King of the Court, Swiss, ladders, recurring sessions and calendar, DUPR API integration.
+Pool play → bracket, King of the Court, Swiss, ladders, recurring sessions and calendar, DUPR API integration, installable offline PWA.

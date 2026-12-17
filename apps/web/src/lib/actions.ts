@@ -22,8 +22,24 @@ export async function createSession(input: Omit<Session, "id" | "createdAt">, jo
   return id;
 }
 
-export async function addParticipant(sessionId: Id, name: string, rating?: number, userId?: Id) {
-  await db.participants.add({ id: uid(), sessionId, name, rating, userId, createdAt: Date.now() });
+export async function addParticipant(sessionId: Id, name: string, addedBy: Id, rating?: number, userId?: Id) {
+  await db.participants.add({ id: uid(), sessionId, name, rating, userId, addedBy, createdAt: Date.now() });
+}
+
+/** Adds a group's members who aren't already in the session (matched by account, or by name for guests). Returns how many were added. */
+export async function addGroupToSession(sessionId: Id, members: { userId?: Id; name: string; rating?: number }[], addedBy: Id): Promise<number> {
+  return db.transaction("rw", db.participants, async () => {
+    const current = await db.participants.where("sessionId").equals(sessionId).toArray();
+    const users = new Set(current.flatMap((p) => (p.userId ? [p.userId] : [])));
+    const names = new Set(current.map((p) => p.name.trim().toLowerCase()));
+    let added = 0;
+    for (const m of members) {
+      if (m.userId ? users.has(m.userId) : names.has(m.name.trim().toLowerCase())) continue;
+      await db.participants.add({ id: uid(), sessionId, name: m.name, rating: m.rating, userId: m.userId, addedBy, createdAt: Date.now() + added });
+      added++;
+    }
+    return added;
+  });
 }
 
 export async function updateParticipant(id: Id, changes: Partial<Pick<Participant, "name" | "rating" | "userId">>) {

@@ -182,7 +182,8 @@ const paths = {
   chevron: "M9 6l6 6-6 6",
   alert: "M12 9v4M12 17h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z",
   history: "M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3 2",
-  locate: "M12 2v3M12 19v3M2 12h3M19 12h3M19 12a7 7 0 1 1-14 0 7 7 0 0 1 14 0ZM12 14a2 2 0 1 0 0-4 2 2 0 0 0 0 4",
+  shuffle: "M16 3h5v5M4 20 21 3M21 16v5h-5M15 15l6 6M4 4l5 5",
+  locate:"M12 2v3M12 19v3M2 12h3M19 12h3M19 12a7 7 0 1 1-14 0 7 7 0 0 1 14 0ZM12 14a2 2 0 1 0 0-4 2 2 0 0 0 0 4",
 } as const;
 
 export function Icon({ name, className = "size-5" }: { name: keyof typeof paths; className?: string }) {
